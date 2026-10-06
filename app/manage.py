@@ -3,6 +3,7 @@ import argparse
 import getpass
 import os
 import sqlite3
+import sys
 from pathlib import Path
 from .core import Store
 
@@ -11,6 +12,8 @@ def main():
     data=Path(os.environ.get('NAS_DATA','data'));db=Store(data/'nas.sqlite')
     try:
         if a.command=='init-admin':
+            if not sys.stdin.isatty() or not sys.stderr.isatty():
+                raise ValueError('需要交互终端初始化；请使用docker compose run或docker compose exec -it，不要通过管道传密码')
             one=getpass.getpass('管理员密码（至少12字）：');two=getpass.getpass('再次输入：')
             if one!=two:raise ValueError('两次密码不同')
             db.admin(a.name,one);print('[DONE] 管理员已建立')

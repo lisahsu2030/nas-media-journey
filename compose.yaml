@@ -3,7 +3,7 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8787:8787"
+      - "${NAS_BIND_IP:-127.0.0.1}:${NAS_HTTP_PORT:-8787}:8787"
     environment:
       NAS_SECURE_COOKIE: "${NAS_SECURE_COOKIE:-0}"
       NAS_PUBLIC_ORIGIN: "${NAS_PUBLIC_ORIGIN:-http://127.0.0.1:8787}"
