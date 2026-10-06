@@ -1,0 +1,16 @@
+services:
+  nas-media:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      NAS_SECURE_COOKIE: "${NAS_SECURE_COOKIE:-0}"
+      NAS_PUBLIC_ORIGIN: "${NAS_PUBLIC_ORIGIN:-http://127.0.0.1:8787}"
+    volumes:
+      - ./data:/srv/nas/data
+      - ${NAS_MEDIA_DIR:-./media}:/srv/nas/media:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

@@ -1,0 +1,25 @@
+'use strict';
+const $=id=>document.getElementById(id);let me=null,items=[],view='all',current=null,queue=[],queueIndex=0;
+const labels={pending_review:'待审核',approved_waiting_adapter:'审核通过 · 等待下载接口',rejected:'已拒绝'};
+async function api(path,body){const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json','X-NAS-Request':'1'}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'操作失败');return d;}
+function message(t){$('message').textContent=t;}
+function form(id,fn){$(id).onsubmit=async e=>{e.preventDefault();try{await fn(Object.fromEntries(new FormData(e.target)));}catch(e){message(e.message);}};}
+function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
+function button(text,fn){const n=node('button',text);n.onclick=async()=>{try{await fn();}catch(e){message(e.message);}};return n;}
+async function load(){try{me=await api('me');$('auth').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;$('identity').textContent=me.name+' · '+(me.role==='admin'?'管理员':me.age<12?'儿童模式':me.age<18?'未成年人模式':'成人账户');$('admin').hidden=me.role!=='admin';await refresh();}catch(e){$('auth').hidden=false;$('workspace').hidden=true;}}
+async function refresh(q=''){items=await api('catalog?q='+encodeURIComponent(q));render();await tasks();if(me.role==='admin'){const a=await api('admin');for(const [id,rows] of [['users',a.users],['libraries',a.libraries]]){$(id).replaceChildren(...rows.map(r=>{const o=node('option',r.id+' · '+r.name);o.value=r.id;return o;}));}$('libraryInfo').textContent='媒体库：'+a.libraries.map(r=>r.id+' '+r.name).join('，');}}
+function render(){const shown=items.filter(m=>view==='all'||view==='favorites'&&m.favorite||m.kind===view);$('catalog').replaceChildren(...shown.map(m=>{const c=node('article','');c.className='card';c.append(node('h3',m.title),node('p',m.kind==='track'?`${m.artist||'未知歌手'} · ${m.album||'未知专辑'}`:m.kind==='episode'?'电视剧单集':'电影'),node('p',`续播 ${Math.floor(m.position)} 秒`),button('播放',()=>play(m)),button(m.favorite?'取消收藏':'收藏',async()=>{await api('records',{media:m.id,favorite:!m.favorite});await refresh();}));return c;}));if(!shown.length)$('catalog').append(node('p','没有可见媒体。管理员可以索引文件并授权媒体库。'));}
+async function tasks(){const list=await api('tasks');$('tasks').replaceChildren(...list.map(t=>{const n=node('div',`${t.title} · ${labels[t.status]||t.status}`);n.className='task';if(me.role==='admin'&&t.status==='pending_review')n.append(button('批准',async()=>{await api('review',{task:t.id,approve:true});await tasks();}),button('拒绝',async()=>{await api('review',{task:t.id,approve:false});await tasks();}));return n;}));const notifications=await api('notifications');$('notifications').replaceChildren(...notifications.map(n=>node('p',n.message)));}
+async function save(){if(current){const p=current.kind==='track'?$('audio'):$('video');await api('records',{media:current.id,position:p.currentTime||0});}}
+async function play(m){await save();$('video').pause();$('audio').pause();current=m;queue=items.filter(i=>i.kind==='track');queueIndex=queue.findIndex(i=>i.id===m.id);$('player').hidden=false;$('nowPlaying').textContent=m.title;const music=m.kind==='track';$('video').hidden=music;$('audio').hidden=!music;$('next').hidden=!music;const p=music?$('audio'):$('video');p.src='/stream/'+m.id;p.onloadedmetadata=()=>{if(m.position<p.duration)p.currentTime=m.position;};await p.play();}
+for(const id of ['video','audio']){$(id).onerror=()=>message('播放失败：权限、文件状态或浏览器格式不兼容，请检查。');$(id).onpause=()=>save().catch(e=>message(e.message));}
+$('audio').onended=()=>{if(!$('loop').checked&&queue.length)play(queue[(queueIndex+1)%queue.length]).catch(e=>message(e.message));};
+$('next').onclick=()=>{if(queue.length)play(queue[(queueIndex+1)%queue.length]).catch(e=>message(e.message));};$('loop').onchange=()=>{$('audio').loop=$('loop').checked;};
+$('stop').onclick=async()=>{await save();$('audio').pause();$('video').pause();$('audio').removeAttribute('src');$('video').removeAttribute('src');current=null;$('player').hidden=true;};
+setInterval(()=>{if(current){const p=current.kind==='track'?$('audio'):$('video');if(!p.paused)save().catch(e=>message(e.message));}},15000);
+form('login',async b=>{await api('login',b);message('登录成功');await load();});form('register',async b=>{await api('register',b);message('注册成功，请登录。');});
+form('search',b=>refresh(b.q));form('request',async b=>{await api('tasks',b);message('申请已提交审核');await tasks();});
+form('invite',async b=>{$('inviteCode').textContent=(await api('invites',b)).code;message('邀请码仅显示在当前页面，请自行安全发送给受邀者。');});
+form('library',async b=>{await api('libraries',b);await refresh();});form('grant',async b=>{await api('grants',{...b,allowed:b.allowed==='yes'});message('权限已保存');await refresh();});form('import',async b=>{await api('media',b);await refresh();});
+document.querySelectorAll('[data-view]').forEach(n=>n.onclick=()=>{view=n.dataset.view;render();});
+$('logout').onclick=async()=>{await save();await api('logout',{});location.reload();};load();
