@@ -1,0 +1,52 @@
+# 系统及编辑器
+.DS_Store
+.idea/
+.vscode/
+# 凭据及实际配置
+.env
+.env.*
+!.env.example
+*cookie*
+*Cookie*
+*credential*
+*secret*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+secrets/
+private/
+config.local.*
+compose.override.y*ml
+# 运行数据与备份
+data/
+config/
+logs/
+backups/
+*.log
+*.db
+*.sqlite*
+# 私人影音与压缩文件
+media/
+downloads/
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.mp3
+*.flac
+*.wav
+*.iso
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+# 依赖和构建输出
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+dist/
+build/
