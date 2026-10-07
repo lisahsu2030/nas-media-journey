@@ -1,3 +1,4 @@
+from .episodes import identity as episode_identity
 """Original persistence and authorization for NAS 影音之旅."""
 import hashlib
 import hmac
@@ -156,11 +157,17 @@ class Store:
     @staticmethod
     def require_admin(user):
         if user['role']!='admin': raise PermissionError('需要管理员权限')
-    def catalog(self,user,q='',limit=100,offset=0,mid=None,kind='',favorite=False,library=None):
-        return self.query('''SELECT m.id,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? WHERE (?='admin' OR EXISTS(SELECT 1 FROM user_access a WHERE a.user=? AND a.mode='all') OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND NOT EXISTS(SELECT 1 FROM library_sources ls WHERE ls.library=m.library AND ((ls.path<>'' AND substr(m.path,1,length(ls.path)+1)<>ls.path||'/') OR ls.kind<>m.kind)) AND lower(m.title) LIKE lower(?) AND (?='' OR m.kind=?) AND (?=0 OR COALESCE(r.favorite,0)=1) AND COALESCE(?,m.id)=m.id AND COALESCE(?,m.library)=m.library ORDER BY m.id DESC LIMIT ? OFFSET ?''',(user['id'],user['role'],user['id'],user['id'],user['age'],'%'+q+'%',kind,kind,int(bool(favorite)),mid,library,min(200,max(1,int(limit))),max(0,int(offset))))
+    def catalog(self,user,q='',limit=100,offset=0,mid=None,kind='',favorite=False,library=None,resume=False,sort='newest'):
+        ordering={'newest':'m.id DESC','oldest':'m.id ASC','title':'m.title ASC,m.id DESC','title_desc':'m.title DESC,m.id DESC'}.get(sort,'m.id DESC')
+        rows=self.query('''SELECT m.id,m.library,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? WHERE (?='admin' OR EXISTS(SELECT 1 FROM user_access a WHERE a.user=? AND a.mode='all') OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND NOT EXISTS(SELECT 1 FROM library_sources ls WHERE ls.library=m.library AND ((ls.path<>'' AND substr(m.path,1,length(ls.path)+1)<>ls.path||'/') OR ls.kind<>m.kind)) AND lower(m.title) LIKE lower(?) AND (?='' OR m.kind=?) AND (?=0 OR COALESCE(r.favorite,0)=1) AND COALESCE(?,m.id)=m.id AND COALESCE(?,m.library)=m.library AND (?=0 OR COALESCE(r.position,0)>0) ORDER BY CASE WHEN ?=1 THEN r.played ELSE NULL END DESC,'''+ordering+''' LIMIT ? OFFSET ?''',(user['id'],user['role'],user['id'],user['id'],user['age'],'%'+q+'%',kind,kind,int(bool(favorite)),mid,library,int(bool(resume)),int(bool(resume)),min(200,max(1,int(limit))),max(0,int(offset))))
+        return [dict(row,series_title=(episode_identity(row['title']) or [None])[0] if row['kind']=='episode' else None) for row in rows]
+    def home(self,user):
+        libraries=self.libraries(user)
+        return {'libraries':[dict(l,items=self.catalog(user,library=l['id'],limit=12)) for l in libraries], 'resume':self.catalog(user,limit=12,resume=True)}
     def media(self,user,mid):
-        if not any(m['id']==mid for m in self.catalog(user,mid=mid)): raise PermissionError('媒体不存在或无权访问')
-        return self.query('SELECT * FROM media WHERE id=?',(mid,))[0]
+        visible=self.catalog(user,mid=mid)
+        if not visible: raise PermissionError('媒体不存在或无权访问')
+        return dict(self.query('SELECT * FROM media WHERE id=?',(mid,))[0],position=visible[0]['position'],favorite=visible[0]['favorite'])
     def record(self,user,mid,position=None,favorite=None):
         self.media(user,mid)
         self.execute('INSERT OR IGNORE INTO records(user,media) VALUES(?,?)',(user['id'],mid))
