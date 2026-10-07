@@ -1,4 +1,6 @@
 import json
+import ipaddress
+import threading
 import mimetypes
 import os
 import re
@@ -13,6 +15,17 @@ DATA=Path(os.environ.get('NAS_DATA','data'))
 MEDIA=Path(os.environ.get('NAS_MEDIA','media')).resolve()
 STATIC=Path(__file__).resolve().parent.parent/'static'
 ATTEMPTS={}
+ATTEMPTS_LOCK=threading.Lock()
+def limited(key, maximum=10):
+    with ATTEMPTS_LOCK:
+        now=time.time()
+        for old in list(ATTEMPTS):
+            ATTEMPTS[old]=[x for x in ATTEMPTS[old] if x>now-60]
+            if not ATTEMPTS[old]:del ATTEMPTS[old]
+        recent=ATTEMPTS.get(key,[])
+        if len(recent)>=maximum:return True
+        ATTEMPTS[key]=recent+[now];return False
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass # Never log credentials, cookies or request bodies.
     def send(self,status,body,ctype='application/json',extra=None):
@@ -40,10 +53,17 @@ class Handler(BaseHTTPRequestHandler):
                 b=json.loads(self.rfile.read(n))
                 if not isinstance(b,dict):raise ValueError('请求格式无效')
             else:b={}
+            if path=='/api/setup':
+                local=ipaddress.ip_address(self.client_address[0]).is_private
+                enabled=os.environ.get('NAS_ALLOW_WEB_SETUP','1')=='1' and local
+                if not post:return self.send(200,{'required':db.needs_setup(),'enabled':enabled})
+                if not db.needs_setup():return self.send(409,{'error':'首次设置已关闭'})
+                if not enabled:raise PermissionError('首次设置仅供私有网络访问')
+                if limited('setup-global',20) or limited('setup:'+self.client_address[0],5):return self.send(429,{'error':'请稍后再试'})
+                if b.get('password')!=b.get('confirm'):raise ValueError('两次密码不同')
+                db.admin(b['name'],b['password']);return self.send(201,{'ok':True})
             if path in ('/api/login','/api/register') and post:
-                key=self.client_address[0]; recent=[x for x in ATTEMPTS.get(key,[]) if x>time.time()-60]
-                if len(recent)>=10:return self.send(429,{'error':'请稍后再试'})
-                ATTEMPTS[key]=recent+[time.time()]
+                if limited('auth:'+self.client_address[0]):return self.send(429,{'error':'请稍后再试'})
                 if path.endswith('register'):db.register(b['code'],b['name'],b['password']); return self.send(201,{'ok':True})
                 token=db.login(b['name'],b['password'])
                 secure='; Secure' if os.environ.get('NAS_SECURE_COOKIE')=='1' else ''

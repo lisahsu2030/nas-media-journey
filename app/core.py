@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 SCHEMA = '''
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL, age INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, age INTEGER NOT NULL, expires REAL NOT NULL, used INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL, expires REAL NOT NULL);
@@ -36,14 +37,25 @@ class Store:
         self.db = sqlite3.connect(path, timeout=15)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self.db.execute("INSERT OR IGNORE INTO settings SELECT 'initialized','1' WHERE EXISTS(SELECT 1 FROM users) OR EXISTS(SELECT 1 FROM media) OR EXISTS(SELECT 1 FROM libraries) OR EXISTS(SELECT 1 FROM tasks) OR EXISTS(SELECT 1 FROM invites)")
+        self.db.commit()
     def query(self, sql, args=()):
         return [dict(r) for r in self.db.execute(sql, args)]
     def execute(self, sql, args=()):
         cur = self.db.execute(sql, args); self.db.commit(); return cur.lastrowid
+    def needs_setup(self):
+        return not self.query("SELECT 1 FROM settings WHERE key='initialized'") and not any(self.query('SELECT 1 FROM '+table+' LIMIT 1') for table in ('users','libraries','media','tasks','invites'))
     def admin(self, name, password):
-        if self.query('SELECT id FROM users'): raise ValueError('管理员已初始化')
         self.validate(name, password)
-        return self.execute("INSERT INTO users(name,password,role,age) VALUES(?,?,'admin',18)", (name,password_hash(password)))
+        hashed=password_hash(password)
+        try:
+            self.db.execute('BEGIN IMMEDIATE')
+            if not self.needs_setup(): raise ValueError('管理员已初始化')
+            uid=self.db.execute("INSERT INTO users(name,password,role,age) VALUES(?,?,'admin',18)",(name,hashed)).lastrowid
+            self.db.execute("INSERT INTO settings VALUES('initialized','1')")
+            self.db.commit();return uid
+        except Exception:
+            self.db.rollback();raise
     @staticmethod
     def validate(name, password):
         if not 2 <= len(name) <= 40 or not 12 <= len(password) <= 256: raise ValueError('用户名需2–40字，密码需12–256字')

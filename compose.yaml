@@ -1,16 +1,48 @@
+# 新安装：在飞牛项目路径内放好完整源码，仅修改下面IP、网址和媒体路径。
 services:
-  nas-media:
+  prepare-data:
     build: .
-    restart: unless-stopped
-    ports:
-      - "${NAS_BIND_IP:-127.0.0.1}:${NAS_HTTP_PORT:-8787}:8787"
+    user: "0:0"
+    command: ["python", "-m", "app.prepare"]
+    restart: "no"
+    network_mode: none
+    read_only: true
     environment:
-      NAS_SECURE_COOKIE: "${NAS_SECURE_COOKIE:-0}"
-      NAS_PUBLIC_ORIGIN: "${NAS_PUBLIC_ORIGIN:-http://127.0.0.1:8787}"
+      PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - ./data:/srv/nas/data
-      - ${NAS_MEDIA_DIR:-./media}:/srv/nas/media:ro
+      - nas-data:/srv/nas/data
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+
+  nas-media:
+    build: .
+    user: "10001:10001"
+    restart: unless-stopped
+    depends_on:
+      prepare-data:
+        condition: service_completed_successfully
+    ports:
+      # 改成你的NAS局域网IP；默认只允许NAS本机访问。
+      - "127.0.0.1:8787:8787"
+    environment:
+      # 改成浏览器实际使用的网址，例如 http://192.168.0.62:8787
+      NAS_PUBLIC_ORIGIN: "http://127.0.0.1:8787"
+      NAS_SECURE_COOKIE: "0"
+      NAS_ALLOW_WEB_SETUP: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - nas-data:/srv/nas/data
+      # ./media可放少量测试副本，或替换为NAS实际媒体目录绝对路径。
+      - ./media:/srv/nas/media:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  nas-data:
