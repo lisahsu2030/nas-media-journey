@@ -20,7 +20,7 @@ def enqueue(db,user,root,b,library=None):
         if library is None:library=db.db.execute('INSERT INTO libraries(name) VALUES(?)',(name,)).lastrowid
         else:
             if not db.query('SELECT id FROM libraries WHERE id=?',(library,)):raise ValueError('库不存在')
-            if db.query("SELECT id FROM index_jobs WHERE library=? AND status IN ('queued','running')",(library,)):raise ValueError('该库正在索引，请等待完成')
+            if db.query("SELECT id FROM index_jobs WHERE library=? AND status IN ('queued','running','metadata_running')",(library,)):raise ValueError('该库正在索引，请等待完成')
             db.db.execute('UPDATE libraries SET name=? WHERE id=?',(name,library))
         db.db.execute('INSERT OR REPLACE INTO library_sources VALUES(?,?,?,?)',(library,kind,path,age))
         now=time.time();job=db.db.execute("INSERT INTO index_jobs(library,status,created,updated) VALUES(?,'queued',?,?)",(library,now,now)).lastrowid
@@ -54,7 +54,7 @@ def execute_job(db,root,job):
     flush();db.execute("UPDATE index_jobs SET status='done',updated=? WHERE id=?",(time.time(),job['id']))
 
 def worker(data,root):
-    db=Store(data/'nas.sqlite');db.execute("UPDATE index_jobs SET status='queued' WHERE status='running'");db.db.close()
+    db=Store(data/'nas.sqlite');db.execute("UPDATE index_jobs SET status='failed',error='服务重启，请重新刷新元数据' WHERE status='metadata_running'");db.execute("UPDATE index_jobs SET status='queued' WHERE status='running'");db.db.close()
     while True:
         db=Store(data/'nas.sqlite')
         try:
@@ -62,7 +62,7 @@ def worker(data,root):
             clock=datetime.now(ZoneInfo('Asia/Shanghai'));day=clock.strftime('%Y-%m-%d')
             if schedule['enabled'] and clock.hour>=schedule['hour'] and db.setting('last_scan_day','')!=day:
                 for source in db.query('SELECT library FROM library_sources'):
-                    if not db.query("SELECT id FROM index_jobs WHERE library=? AND status IN ('queued','running')",(source['library'],)):
+                    if not db.query("SELECT id FROM index_jobs WHERE library=? AND status IN ('queued','running','metadata_running')",(source['library'],)):
                         now=time.time();db.execute("INSERT INTO index_jobs(library,status,created,updated) VALUES(?,'queued',?,?)",(source['library'],now,now))
                 db.put_setting('last_scan_day',day)
             rows=db.query("SELECT * FROM index_jobs WHERE status='queued' ORDER BY id LIMIT 1")
