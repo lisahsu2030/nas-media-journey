@@ -1,39 +1,13 @@
 # 新安装：在飞牛项目路径内放好完整源码，仅修改下面IP、网址和媒体路径。
 services:
-  prepare-data:
-    build:
-      context: .
-      args:
-        # Docker官方ECR来源，避开Docker Hub镜像代理401。两个服务保持一致。
-        PYTHON_BASE: public.ecr.aws/docker/library/python:3.12-slim
-    user: "0:0"
-    command: ["python", "-m", "app.prepare"]
-    restart: "no"
-    network_mode: none
-    read_only: true
-    environment:
-      PYTHONDONTWRITEBYTECODE: "1"
-    volumes:
-      - nas-data:/srv/nas/data
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - FOWNER
-
   nas-media:
     build:
       context: .
       args:
-        # Docker官方ECR来源，避开Docker Hub镜像代理401。两个服务保持一致。
+        # Docker官方ECR来源，避开Docker Hub镜像代理401。
         PYTHON_BASE: public.ecr.aws/docker/library/python:3.12-slim
     user: "10001:10001"
     restart: unless-stopped
-    depends_on:
-      prepare-data:
-        condition: service_completed_successfully
     ports:
       # 改成你的NAS局域网IP；默认只允许NAS本机访问。
       - "127.0.0.1:8787:8787"
