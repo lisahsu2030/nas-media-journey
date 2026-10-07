@@ -97,7 +97,7 @@ async function renderAdmin(path){adminData=await api('admin');const users=adminD
  if(path==='/admin'){const tasks=await api('tasks');c.replaceChildren(heading('管理后台','管理家庭媒体空间。前台保持专注于浏览与播放。'),el('div',{class:'category-row'},[['/admin/users','♙','用户',users.length],['/admin/libraries','▤','媒体库',libraries.length],['/admin/review','✓','待审核',tasks.filter(t=>t.status==='pending_review').length]].map(([p,i,t,n])=>el('a',{href:p,'data-route':p,class:'category-tile'},[text('span',i,'category-icon'),el('div',{},[text('strong',t),text('small',String(n)+' 项')])]))),panel('下一步',[text('p','建立媒体库，索引少量测试文件，然后给家庭成员分配访问权限。','subtext'),el('div',{class:'detail-actions'},[link('媒体库管理','/admin/libraries','btn primary'),link('用户与邀请','/admin/users','btn')])]),notice('外部采集、云存储、微信及自动转码尚未接入。当前适合内网测试。'));return;}
  if(path==='/admin/users'){
  const output=el('output',{class:'invite-code',hidden:''});const members=users.filter(u=>u.role!=='admin');
- c.replaceChildren(heading('用户与邀请','儿童和成年两类成员；在这里管理成员可访问的媒体库。'),panel('邀请新成员',[form([selectField('成员分组','age',[[0,'儿童'],[18,'成年']])],'生成邀请码',async b=>{output.textContent=(await api('invites',b)).code;output.hidden=false;message('邀请码已生成');}),output]),panel('现有用户',[usersTable(users,libraries)]),createUserForm(libraries));return;
+ c.replaceChildren(heading('用户与邀请','儿童和成年两类成员；在这里管理成员可访问的媒体库。'),panel('邀请新成员',[form([selectField('成员分组','age',[[0,'儿童'],[18,'成年']])],'生成邀请码',async b=>{output.textContent=(await api('invites',b)).code;output.hidden=false;message('邀请码已生成');}),output]),createUserForm(libraries),panel('现有用户',[usersTable(users,libraries)]));return;
  }
  if(path==='/admin/libraries'){
  const chooser=selectField('创建或管理媒体库','library_choice',[[0,'＋ 新建媒体库'],...libraries.map(l=>[l.id,l.name])]);
