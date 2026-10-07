@@ -15,8 +15,8 @@
 <div class="main-shell">
 <header class="topbar">
 <button class="icon-button mobile-menu" id="menuToggle" aria-label="展开菜单">☰</button>
-<form id="searchForm" class="global-search"><span aria-hidden="true">⌕</span><input id="searchInput" name="q" placeholder="搜索电影、电视剧和音乐" aria-label="搜索媒体"><button class="search-submit" aria-label="搜索">搜索</button></form>
-<div class="topbar-actions"><button class="icon-button" id="notificationToggle" aria-label="个人通知">♧<span id="notificationCount" class="badge" hidden></span></button><a id="avatar" class="avatar" href="/account" data-route="/account" aria-label="个人账户"></a></div>
+<form id="searchForm" class="global-search" hidden><span aria-hidden="true">⌕</span><input id="searchInput" name="q" placeholder="搜索电影、电视剧和音乐" aria-label="搜索媒体"><button class="search-submit" aria-label="搜索">搜索</button></form>
+<div class="topbar-actions"><button class="icon-button" id="searchToggle" aria-label="搜索">⌕</button><button class="icon-button" id="notificationToggle" aria-label="个人通知">♧<span id="notificationCount" class="badge" hidden></span></button><a id="avatar" class="avatar" href="/account" data-route="/account" aria-label="个人账户"></a><a id="settingsEntry" class="icon-button" href="/account" data-route="/account" aria-label="设置">⚙</a></div>
 </header>
 <div id="toast" role="status" hidden></div>
 <section id="notificationPanel" class="notification-panel" hidden><h3>个人通知</h3><div id="notifications"></div></section>
@@ -24,7 +24,7 @@
 <footer class="page-footer">NAS 影音之旅 <span>属于你的家庭影音空间</span></footer>
 </div>
 </div>
-<div id="videoStage" class="video-stage" hidden><button id="closeVideo" class="icon-button" aria-label="关闭视频">×</button><h2 id="videoTitle"></h2><video id="video" controls playsinline></video></div>
+<div id="videoStage" class="video-stage" hidden><header class="video-heading"><button id="closeVideo" class="icon-button" aria-label="返回详情">←</button><h2 id="videoTitle"></h2><button id="videoInfo" class="icon-button" aria-label="播放信息">ⓘ</button></header><video id="video" playsinline></video><div class="video-controls"><input id="videoSeek" type="range" min="0" max="1000" value="0" aria-label="播放进度"><div class="video-control-row"><button id="videoPause" class="icon-button" aria-label="播放或暂停">▷</button><button id="videoBack" class="icon-button" aria-label="后退十秒">↶10</button><button id="videoForward" class="icon-button" aria-label="前进十秒">10↷</button><span id="videoTime">0:00 / 0:00</span><span class="control-spacer"></span><button id="videoSpeed" class="icon-button" aria-label="倍速">倍速</button><button id="videoSubtitle" class="icon-button" aria-label="字幕">CC</button><button id="videoSettings" class="icon-button" aria-label="播放器设置">⚙</button><button id="videoMute" class="icon-button" aria-label="静音">♪</button><button id="videoPip" class="icon-button" aria-label="画中画">▣</button><button id="videoFullscreen" class="icon-button" aria-label="全屏">⛶</button></div></div></div>
 <aside id="player" class="player-bar" hidden aria-label="音乐播放器">
 <div class="playing-cover" aria-hidden="true">♫</div><div class="playing-title"><strong id="nowPlaying"></strong><span id="nowArtist"></span></div>
 <audio id="audio" controls></audio><button id="nextTrack" class="icon-button" aria-label="下一首">▸▸</button><button id="loopTrack" class="icon-button" aria-label="单曲循环" aria-pressed="false">↻</button><button id="showQueue" class="icon-button" aria-label="播放队列">≡</button><button id="stopAudio" class="icon-button" aria-label="停止播放">×</button>

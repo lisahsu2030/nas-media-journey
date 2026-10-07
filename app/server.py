@@ -12,6 +12,8 @@ from urllib.parse import urlparse, parse_qs
 from .core import Store, digest
 from .library import browse, save_library
 from .jobs import enqueue,worker
+from .artwork import locate
+from .episodes import page as episode_page
 
 DATA=Path(os.environ.get('NAS_DATA','data'))
 MEDIA=Path(os.environ.get('NAS_MEDIA','media')).resolve()
@@ -76,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
                 token=cookie['nas_session'].value if 'nas_session' in cookie else ''
                 db.require_admin(db.user(token))
                 return self.send(200,(STATIC/'index.html').read_bytes(),'text/html')
-            if not path.startswith('/api/') and not path.startswith('/stream/'):
+            if not path.startswith(('/api/','/stream/','/artwork/')):
                 routes=('/', '/movies', '/series', '/music', '/favorites', '/requests', '/account', '/login')
                 is_route=path in routes or path.startswith('/account/') or bool(re.fullmatch(r'/(media|library)/\d+',path))
                 filename='index.html' if is_route else path.lstrip('/')
@@ -107,9 +109,10 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/logout' and post:
                 db.audit(user,'logout')
                 db.execute('DELETE FROM sessions WHERE token=?',(digest(token),));return self.send(200,{'ok':True},extra={'Set-Cookie':'nas_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'})
+            if path=='/api/home' and not post:return self.send(200,db.home(user))
             if path=='/api/catalog' and not post:
                 args=parse_qs(urlparse(self.path).query)
-                return self.send(200,db.catalog(user,args.get('q',[''])[0],int(args.get('limit',['100'])[0]),int(args.get('offset',['0'])[0]),kind=args.get('kind',[''])[0],favorite=args.get('favorite',['0'])[0]=='1',library=int(args['library'][0]) if 'library' in args else None))
+                return self.send(200,db.catalog(user,args.get('q',[''])[0],int(args.get('limit',['100'])[0]),int(args.get('offset',['0'])[0]),kind=args.get('kind',[''])[0],favorite=args.get('favorite',['0'])[0]=='1',library=int(args['library'][0]) if 'library' in args else None,sort=args.get('sort',['newest'])[0]))
             if path=='/api/records' and post:
                 db.record(user,int(b['media']),b.get('position'),b.get('favorite'))
                 if 'favorite' in b:db.audit(user,'favorite',str(b['media'])+(' 收藏' if b['favorite'] else ' 取消收藏'))
@@ -149,6 +152,11 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/system' and not post:
                 db.require_admin(user)
                 return self.send(200,{'version':'0.3.0','database':'PostgreSQL' if os.environ.get('NAS_DATABASE_DSN') else 'SQLite','registration':'invite_only','storage':'read_only_local', 'integrations':{'PT':'not_connected','qBittorrent':'not_connected','TMDB':'not_connected','CD2/115':'not_connected','微信':'not_connected','转码':'not_connected','归档':'not_connected'}})
+            if path=='/api/episodes' and not post:
+                args=parse_qs(urlparse(self.path).query)
+                data=episode_page(db,user,int(args.get('id',['0'])[0]),max(0,int(args.get('offset',['0'])[0])))
+                for row in data['items']:row.pop('path',None)
+                return self.send(200,data)
             if path=='/api/media/detail' and not post:
                 mid=int(parse_qs(urlparse(self.path).query).get('id',['0'])[0])
                 db.media(user,mid)
@@ -195,6 +203,10 @@ class Handler(BaseHTTPRequestHandler):
                 if b['kind'] not in ('movie','episode','track') or int(b['min_age']) not in (0,12,18,99):raise ValueError('类型或分级无效')
                 if not db.query('SELECT id FROM libraries WHERE id=?',(int(b['library']),)):raise ValueError('库不存在')
                 return self.send(201,{'id':db.execute('INSERT INTO media(library,kind,title,path,min_age,artist,album) VALUES(?,?,?,?,?,?,?)',(int(b['library']),b['kind'],str(b['title'])[:200],str(target.relative_to(MEDIA)),int(b['min_age']),str(b.get('artist',''))[:200],str(b.get('album',''))[:200]))})
+            if path.startswith('/artwork/') and not post:
+                media=db.media(user,int(path.split('/')[-1]));asset=locate(MEDIA,media['path'],parse_qs(urlparse(self.path).query).get('variant',[''])[0]=='backdrop')
+                if not asset:return self.send(404,{'error':'暂无预览图'})
+                return self.send(200,asset[0].read_bytes(),asset[1])
             if path.startswith('/stream/') and not post:return self.stream(db.media(user,int(path.split('/')[-1])))
             return self.send(404,{'error':'接口不存在'})
         except PermissionError as e:self.send(403,{'error':'需要登录、管理员权限或目录读取权限'})

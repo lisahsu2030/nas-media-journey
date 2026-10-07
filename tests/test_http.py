@@ -100,4 +100,26 @@ class HTTPTest(unittest.TestCase):
         h={'Cookie':'nas_session='+self.token,'X-NAS-Request':'1'}
         self.assertEqual(self.call('/api/tasks',h,json.dumps({'identity':'tmdb:movie:42','title':'demo'}))[0],201)
         self.assertEqual(json.loads(self.call('/api/tasks',h)[2])[0]['status'],'pending_review')
+
+
+    def test_artwork_respects_media_permissions(self):
+        (server.MEDIA/'poster.jpg').write_bytes(b'artwork-sample')
+        self.assertEqual(self.call('/artwork/1')[0],403)
+        h={'Cookie':'nas_session='+self.token}
+        status,headers,body=self.call('/artwork/1',h)
+        self.assertEqual(status,200)
+        self.assertEqual(headers['Content-Type'],'image/jpeg')
+        self.assertEqual(body,b'artwork-sample')
+        s=Store(server.DATA/'nas.sqlite');s.execute('DELETE FROM grants');s.db.close()
+        self.assertEqual(self.call('/artwork/1',h)[0],403)
+
+    def test_home_excludes_ungranted_libraries(self):
+        s=Store(server.DATA/'nas.sqlite')
+        s.execute("INSERT INTO libraries VALUES(2,'private')")
+        s.execute("INSERT INTO media(library,kind,title,path,min_age) VALUES(2,'track','private','song.wav',0)")
+        s.db.close()
+        status,_,body=self.call('/api/home',{'Cookie':'nas_session='+self.token})
+        self.assertEqual(status,200)
+        self.assertEqual([x['id'] for x in json.loads(body)['libraries']],[1])
+
 if __name__=='__main__':unittest.main()
