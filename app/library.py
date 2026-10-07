@@ -1,6 +1,7 @@
 """Read-only, bounded directory browsing and transactional library indexing."""
 import os
 import time
+import heapq
 from pathlib import Path
 VIDEO={'.mp4','.m4v','.webm','.mkv','.avi','.mov','.ts'}
 AUDIO={'.mp3','.m4a','.flac','.ogg','.wav','.aac','.opus'}
@@ -12,16 +13,14 @@ def directory(root, value):
     if not target.is_dir():raise ValueError('目录不存在')
     return target
 
-def browse(root,value=''):
+def browse(root,value='',after='',q='',limit=100):
     root=Path(root).resolve()
-    target=directory(root,value);rows=[]
+    target=directory(root,value);limit=min(200,max(1,int(limit)))
     with os.scandir(target) as entries:
-        for entry in entries:
-            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):continue
-            rows.append({'name':entry.name,'path':str(Path(entry.path).relative_to(root))})
-            if len(rows)>1000:raise ValueError('子目录过多，请缩小目录范围')
+        rows=heapq.nsmallest(limit+1,({'name':e.name,'path':str(Path(e.path).relative_to(root))} for e in entries if not e.is_symlink() and e.is_dir(follow_symlinks=False) and e.name>after and q.casefold() in e.name.casefold()),key=lambda r:r['name'])
+    more=len(rows)>limit;rows=rows[:limit]
     rel=str(target.relative_to(root))
-    return {'path':'' if rel=='.' else rel,'parent':None if target==root else '' if target.parent==root else str(target.parent.relative_to(root)), 'directories':sorted(rows,key=lambda r:r['name'].casefold())}
+    return {'path':'' if rel=='.' else rel,'parent':None if target==root else '' if target.parent==root else str(target.parent.relative_to(root)), 'directories':rows,'next':rows[-1]['name'] if more else None}
 
 def scan(root,value,kind):
     root=Path(root).resolve()

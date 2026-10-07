@@ -7,7 +7,7 @@ import psycopg
 from psycopg.rows import dict_row
 LOCK=threading.Lock()
 READY=set()
-ID_TABLES={'users','libraries','media','tasks','notifications'}
+ID_TABLES={'users','libraries','media','tasks','notifications','activity','index_jobs'}
 class Cursor:
     def __init__(self,cur,lastrowid=None):self.cur=cur;self.lastrowid=lastrowid
     def __iter__(self):return iter(self.cur)
@@ -26,6 +26,9 @@ class Connection:
                 self.execute('CREATE INDEX IF NOT EXISTS media_title_trgm ON media USING gin(lower(title) gin_trgm_ops)')
                 for sql in ('CREATE INDEX IF NOT EXISTS media_library_path ON media(library,path)', 'CREATE INDEX IF NOT EXISTS media_kind_id ON media(kind,id DESC)', 'CREATE INDEX IF NOT EXISTS grants_library_user ON grants(library,"user")', 'CREATE INDEX IF NOT EXISTS notifications_user_created ON notifications("user",created DESC)', 'CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires)'):
                     self.execute(sql)
+                self.execute('CREATE INDEX IF NOT EXISTS media_library_id ON media(library,id DESC)')
+                self.execute('CREATE INDEX IF NOT EXISTS activity_user_created ON activity("user",created DESC)')
+                self.execute('CREATE INDEX IF NOT EXISTS activity_created ON activity(created DESC)')
                 READY.add(dsn)
     def execute(self,sql,args=()):
         if sql=='BEGIN IMMEDIATE':
