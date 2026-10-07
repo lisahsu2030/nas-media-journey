@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 import time
 import os
+import json
 from pathlib import Path
 
 SCHEMA = '''
@@ -20,6 +21,9 @@ CREATE TABLE IF NOT EXISTS records(user INTEGER, media INTEGER, position REAL DE
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, identity TEXT UNIQUE NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, min_age INTEGER NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS requesters(task INTEGER, user INTEGER, PRIMARY KEY(task,user));
 CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user INTEGER, message TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS user_access(user INTEGER PRIMARY KEY, mode TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, user INTEGER, name TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS index_jobs(id INTEGER PRIMARY KEY, library INTEGER NOT NULL, status TEXT NOT NULL, found INTEGER DEFAULT 0, added INTEGER DEFAULT 0, error TEXT DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL);
 '''
 
 def digest(value):
@@ -65,9 +69,62 @@ class Store:
             self.db.commit();return uid
         except Exception:
             self.db.rollback();raise
-    @staticmethod
-    def validate(name, password):
-        if not 2 <= len(name) <= 40 or not 12 <= len(password) <= 256: raise ValueError('用户名需2–40字，密码需12–256字')
+    def setting(self,key,default):
+        rows=self.query('SELECT value FROM settings WHERE key=?',(key,))
+        return json.loads(rows[0]['value']) if rows else default
+    def put_setting(self,key,value):
+        self.db.execute('DELETE FROM settings WHERE key=?',(key,));self.db.execute('INSERT INTO settings VALUES(?,?)',(key,json.dumps(value)));self.db.commit()
+    def password_policy(self):return self.setting('password_policy',{'minimum':12,'upper':False,'lower':False,'digit':False,'symbol':False})
+    def validate(self,name,password):
+        policy=self.password_policy()
+        if not isinstance(name,str) or not isinstance(password,str) or not 2<=len(name)<=40:raise ValueError('用户名需2–40字')
+        if not policy['minimum']<=len(password)<=256:raise ValueError('密码长度需'+str(policy['minimum'])+'–256字')
+        checks={'upper':any(c.isupper() for c in password),'lower':any(c.islower() for c in password),'digit':any(c.isdigit() for c in password),'symbol':any(not c.isalnum() and not c.isspace() for c in password)}
+        if any(policy[k] and not checks[k] for k in checks):raise ValueError('密码不满足当前字符组合要求')
+    def default_access(self):return self.setting('default_access',{'mode':'none','libraries':[]})
+    def access(self,uid):
+        rows=self.query('SELECT mode FROM user_access WHERE user=?',(uid,));return {'mode':rows[0]['mode'] if rows else 'selected','libraries':[x['library'] for x in self.query('SELECT library FROM grants WHERE user=?',(uid,))]}
+    def set_access(self,uid,b):
+        mode=b.get('mode','selected');ids=b.get('libraries',[])
+        if mode not in ('none','all','selected') or not isinstance(ids,list):raise ValueError('媒体库权限设置无效')
+        ids=set(int(x) for x in ids)
+        if ids-set(x['id'] for x in self.query('SELECT id FROM libraries')):raise ValueError('授权库不存在')
+        self.db.execute('DELETE FROM user_access WHERE user=?',(uid,));self.db.execute('INSERT INTO user_access VALUES(?,?)',(uid,mode))
+        self.db.execute('DELETE FROM grants WHERE user=?',(uid,))
+        if mode=='selected':self.db.executemany('INSERT INTO grants VALUES(?,?)',[(uid,lid) for lid in ids])
+    def libraries(self,user):
+        return self.query("SELECT l.*,s.kind FROM libraries l LEFT JOIN library_sources s ON s.library=l.id WHERE ?='admin' OR EXISTS(SELECT 1 FROM user_access a WHERE a.user=? AND a.mode='all') OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=l.id) ORDER BY l.id",(user['role'],user['id'],user['id']))
+    def audit(self,user,event,detail=''):
+        allowed={'login','logout','search','play_start','play_end','favorite','request','review','user_create','user_edit','user_delete','library_save','library_delete','password_change','settings','scan'}
+        if event not in allowed:raise ValueError('日志行为无效')
+        self.execute('INSERT INTO activity(user,name,event,detail,created) VALUES(?,?,?,?,?)',(user['id'],user['name'],event,str(detail)[:200],time.time()))
+        self.execute('DELETE FROM activity WHERE created<?',(time.time()-86400*self.setting('log_days',30),))
+    def update_settings(self,user,b):
+        self.require_admin(user)
+        if 'password_policy' in b:
+            p=b['password_policy'];minimum=int(p.get('minimum',12))
+            if not 6<=minimum<=128:raise ValueError('密码最低长度可设为6–128')
+            self.put_setting('password_policy',dict(minimum=minimum,**{k:bool(p.get(k,False)) for k in ('upper','lower','digit','symbol')}))
+        if 'default_access' in b:
+            p=b['default_access'];mode=p.get('mode');ids=p.get('libraries',[])
+            if mode not in ('none','all','selected') or not isinstance(ids,list):raise ValueError('默认权限无效')
+            ids=list(set(int(x) for x in ids))
+            if set(ids)-set(x['id'] for x in self.query('SELECT id FROM libraries')):raise ValueError('授权库不存在')
+            self.put_setting('default_access',{'mode':mode,'libraries':ids if mode=='selected' else []})
+        if 'log_days' in b:
+            days=int(b['log_days'])
+            if not 1<=days<=365:raise ValueError('日志保留天数需1–365')
+            self.put_setting('log_days',days)
+        self.audit(user,'settings','更新系统策略')
+    def change_password(self,user,b):
+        rows=self.query('SELECT password FROM users WHERE id=?',(user['id'],))
+        if not password_ok(b.get('current',''),rows[0]['password']):raise PermissionError('当前密码不正确')
+        if b.get('password')!=b.get('confirm'):raise ValueError('两次密码不同')
+        self.validate(user['name'],b.get('password',''))
+        with self.db:
+            self.db.execute('UPDATE users SET password=? WHERE id=?',(password_hash(b['password']),user['id']))
+            self.db.execute('DELETE FROM sessions WHERE user=?',(user['id'],))
+        self.audit(user,'password_change','密码更新，旧会话已退出')
     def invite(self, admin, age):
         self.require_admin(admin)
         if age not in (0,18): raise ValueError('成员分组只能为儿童或成年')
@@ -81,6 +138,7 @@ class Store:
             row=self.db.execute('SELECT * FROM invites WHERE code=? AND used=0 AND expires>?',(digest(code),time.time())).fetchone()
             if not row: raise ValueError('邀请码无效或已使用')
             uid=self.db.execute("INSERT INTO users(name,password,role,age) VALUES(?,?,'member',?)",(name,password_hash(password),row['age'])).lastrowid
+            self.set_access(uid,self.default_access())
             self.db.execute('UPDATE invites SET used=1 WHERE code=?',(digest(code),)); self.db.commit(); return uid
         except Exception:
             self.db.rollback(); raise ValueError('注册失败：名称冲突或邀请码无效')
@@ -89,6 +147,7 @@ class Store:
         if not rows or not password_ok(password, rows[0]['password']): raise PermissionError('登录失败')
         token=secrets.token_urlsafe(32)
         self.execute('INSERT INTO sessions VALUES(?,?,?)',(digest(token),rows[0]['id'],time.time()+86400))
+        self.audit(rows[0],'login')
         return token
     def user(self,token):
         rows=self.query('SELECT u.id,u.name,u.role,u.age FROM users u JOIN sessions s ON u.id=s.user WHERE s.token=? AND s.expires>?',(digest(token),time.time()))
@@ -97,8 +156,8 @@ class Store:
     @staticmethod
     def require_admin(user):
         if user['role']!='admin': raise PermissionError('需要管理员权限')
-    def catalog(self,user,q='',limit=100,offset=0,mid=None,kind='',favorite=False):
-        return self.query('''SELECT m.id,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? WHERE (?='admin' OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND NOT EXISTS(SELECT 1 FROM library_sources ls WHERE ls.library=m.library AND ((ls.path<>'' AND substr(m.path,1,length(ls.path)+1)<>ls.path||'/') OR ls.kind<>m.kind)) AND lower(m.title) LIKE lower(?) AND (?='' OR m.kind=?) AND (?=0 OR COALESCE(r.favorite,0)=1) AND COALESCE(?,m.id)=m.id ORDER BY m.id DESC LIMIT ? OFFSET ?''',(user['id'],user['role'],user['id'],user['age'],'%'+q+'%',kind,kind,int(bool(favorite)),mid,min(200,max(1,int(limit))),max(0,int(offset))))
+    def catalog(self,user,q='',limit=100,offset=0,mid=None,kind='',favorite=False,library=None):
+        return self.query('''SELECT m.id,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? WHERE (?='admin' OR EXISTS(SELECT 1 FROM user_access a WHERE a.user=? AND a.mode='all') OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND NOT EXISTS(SELECT 1 FROM library_sources ls WHERE ls.library=m.library AND ((ls.path<>'' AND substr(m.path,1,length(ls.path)+1)<>ls.path||'/') OR ls.kind<>m.kind)) AND lower(m.title) LIKE lower(?) AND (?='' OR m.kind=?) AND (?=0 OR COALESCE(r.favorite,0)=1) AND COALESCE(?,m.id)=m.id AND COALESCE(?,m.library)=m.library ORDER BY m.id DESC LIMIT ? OFFSET ?''',(user['id'],user['role'],user['id'],user['id'],user['age'],'%'+q+'%',kind,kind,int(bool(favorite)),mid,library,min(200,max(1,int(limit))),max(0,int(offset))))
     def media(self,user,mid):
         if not any(m['id']==mid for m in self.catalog(user,mid=mid)): raise PermissionError('媒体不存在或无权访问')
         return self.query('SELECT * FROM media WHERE id=?',(mid,))[0]
@@ -119,8 +178,8 @@ class Store:
         task=self.query('SELECT * FROM tasks WHERE identity=?',(identity,))[0]
         self.execute('INSERT OR IGNORE INTO requesters VALUES(?,?)',(task['id'],user['id']))
         return task
-    def tasks(self,user):
-        return self.query("SELECT t.* FROM tasks t WHERE ?='admin' OR EXISTS(SELECT 1 FROM requesters r WHERE r.task=t.id AND r.user=?)",(user['role'],user['id']))
+    def tasks(self,user,mine=False):
+        return self.query("SELECT t.* FROM tasks t WHERE ?='admin' OR EXISTS(SELECT 1 FROM requesters r WHERE r.task=t.id AND r.user=?)",('member' if mine else user['role'],user['id']))
     def create_user(self,actor,b):
         self.require_admin(actor)
         name=str(b.get('name','')).strip();password=b.get('password','');self.validate(name,password)
@@ -134,7 +193,7 @@ class Store:
             if self.query('SELECT id FROM users WHERE name=?',(name,)):raise ValueError('用户名已存在')
             if ids-set(x['id'] for x in self.query('SELECT id FROM libraries')):raise ValueError('授权库不存在')
             uid=self.db.execute('INSERT INTO users(name,password,role,age) VALUES(?,?,?,?)',(name,hashed,role,18 if role=='admin' else age)).lastrowid
-            self.db.executemany('INSERT INTO grants VALUES(?,?)',[(uid,lid) for lid in ids]);self.db.commit();return uid
+            self.set_access(uid,b if 'libraries' in b or 'mode' in b else self.default_access());self.db.commit();self.audit(actor,'user_create',name);return uid
         except Exception:
             self.db.rollback();raise
     def edit_user(self,actor,uid,b,delete=False):
@@ -147,23 +206,24 @@ class Store:
             if role not in ('admin','member') or age not in (0,18) or not 2<=len(name)<=40:raise ValueError('用户信息无效')
             if old['role']=='admin' and (delete or role!='admin') and len(self.query("SELECT id FROM users WHERE role='admin'"))<=1:raise ValueError('不能删除或降级最后一个管理员')
             if delete:
-                for table in ('grants','records','requesters','notifications','sessions'):self.db.execute('DELETE FROM '+table+' WHERE user=?',(uid,))
+                for table in ('grants','records','requesters','notifications','sessions','user_access'):self.db.execute('DELETE FROM '+table+' WHERE user=?',(uid,))
                 self.db.execute('DELETE FROM users WHERE id=?',(uid,))
+                self.db.execute('DELETE FROM settings WHERE key=?',('preferences:'+str(uid),))
             else:
                 self.db.execute('UPDATE users SET name=?,role=?,age=? WHERE id=?',(name,role,18 if role=='admin' else age,uid))
                 if 'libraries' in b:
                     if not isinstance(b['libraries'],list):raise ValueError('授权库需为列表')
                     ids=set(int(x) for x in b['libraries']);valid=set(x['id'] for x in self.query('SELECT id FROM libraries'))
                     if ids-valid:raise ValueError('授权库不存在')
-                    self.db.execute('DELETE FROM grants WHERE user=?',(uid,))
-                    self.db.executemany('INSERT INTO grants VALUES(?,?)',[(uid,lid) for lid in ids])
-            self.db.commit()
+                    self.set_access(uid,b)
+            self.db.commit();self.audit(actor,'user_delete' if delete else 'user_edit',old['name'])
         except Exception:
             self.db.rollback();raise
     def review(self,user,tid,approve):
         self.require_admin(user)
         if not self.query("SELECT id FROM tasks WHERE id=? AND status='pending_review'",(tid,)):raise ValueError('任务不在待审核状态')
         state='approved_waiting_adapter' if approve else 'rejected'
+        self.audit(user,'review','批准申请' if approve else '拒绝申请')
         self.execute('UPDATE tasks SET status=? WHERE id=?',(state,tid))
         for r in self.query('SELECT user FROM requesters WHERE task=?',(tid,)):
             self.execute('INSERT INTO notifications(user,message,created) VALUES(?,?,?)',(r['user'],'申请审核结果：'+state,time.time()))

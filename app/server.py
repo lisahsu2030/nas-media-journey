@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from .core import Store, digest
 from .library import browse, save_library
+from .jobs import enqueue,worker
 
 DATA=Path(os.environ.get('NAS_DATA','data'))
 MEDIA=Path(os.environ.get('NAS_MEDIA','media')).resolve()
@@ -54,6 +55,7 @@ class Handler(BaseHTTPRequestHandler):
                 b=json.loads(self.rfile.read(n))
                 if not isinstance(b,dict):raise ValueError('请求格式无效')
             else:b={}
+            if path=='/api/password-policy' and not post:return self.send(200,db.password_policy())
             if path=='/api/setup':
                 local=ipaddress.ip_address(self.client_address[0]).is_private
                 enabled=os.environ.get('NAS_ALLOW_WEB_SETUP','1')=='1' and local
@@ -76,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,(STATIC/'index.html').read_bytes(),'text/html')
             if not path.startswith('/api/') and not path.startswith('/stream/'):
                 routes=('/', '/movies', '/series', '/music', '/favorites', '/requests', '/account', '/login')
-                is_route=path in routes or bool(re.fullmatch(r'/media/\d+',path))
+                is_route=path in routes or path.startswith('/account/') or bool(re.fullmatch(r'/(media|library)/\d+',path))
                 filename='index.html' if is_route else path.lstrip('/')
                 target=(STATIC/filename).resolve()
                 if STATIC not in target.parents or not target.is_file():return self.send(404,{'error':'页面不存在'})
@@ -85,24 +87,65 @@ class Handler(BaseHTTPRequestHandler):
             token=cookie['nas_session'].value if 'nas_session' in cookie else ''
             user=db.user(token)
             if path=='/api/me':return self.send(200,user)
+            if path=='/api/visible-libraries' and not post:return self.send(200,db.libraries(user))
+            if path=='/api/account/password' and post:
+                db.change_password(user,b);return self.send(200,{'ok':True},extra={'Set-Cookie':'nas_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'})
+            if path=='/api/account/preferences':
+                key='preferences:'+str(user['id'])
+                if post:
+                    if b.get('theme') not in ('system','dark','light') or b.get('subtitle') not in ('zh','en','auto') or b.get('audio') not in ('zh','en','auto'):raise ValueError('个人偏好无效')
+                    db.put_setting(key,{k:b[k] for k in ('theme','subtitle','audio')})
+                return self.send(200,db.setting(key,{'theme':'dark','subtitle':'zh','audio':'auto'}))
+            if path=='/api/activity/event' and post:
+                event=b.get('event')
+                if event not in ('search','play_start','play_end'):raise ValueError('行为无效')
+                if event=='search':detail=str(b.get('query',''))[:100]
+                else:
+                    media=db.media(user,int(b['media']));detail=media['title']
+                if event=='play_start' or event=='play_end' or detail:db.audit(user,event,detail)
+                return self.send(200,{'ok':True})
             if path=='/api/logout' and post:
+                db.audit(user,'logout')
                 db.execute('DELETE FROM sessions WHERE token=?',(digest(token),));return self.send(200,{'ok':True},extra={'Set-Cookie':'nas_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'})
-            if path=='/api/catalog' and not post:return self.send(200,db.catalog(user,parse_qs(urlparse(self.path).query).get('q',[''])[0],int(parse_qs(urlparse(self.path).query).get('limit',['100'])[0]),int(parse_qs(urlparse(self.path).query).get('offset',['0'])[0]),kind=parse_qs(urlparse(self.path).query).get('kind',[''])[0],favorite=parse_qs(urlparse(self.path).query).get('favorite',['0'])[0]=='1'))
+            if path=='/api/catalog' and not post:
+                args=parse_qs(urlparse(self.path).query)
+                return self.send(200,db.catalog(user,args.get('q',[''])[0],int(args.get('limit',['100'])[0]),int(args.get('offset',['0'])[0]),kind=args.get('kind',[''])[0],favorite=args.get('favorite',['0'])[0]=='1',library=int(args['library'][0]) if 'library' in args else None))
             if path=='/api/records' and post:
-                db.record(user,int(b['media']),b.get('position'),b.get('favorite'));return self.send(200,{'ok':True})
+                db.record(user,int(b['media']),b.get('position'),b.get('favorite'))
+                if 'favorite' in b:db.audit(user,'favorite',str(b['media'])+(' 收藏' if b['favorite'] else ' 取消收藏'))
+                return self.send(200,{'ok':True})
             if path=='/api/tasks':
-                if not post:return self.send(200,db.tasks(user))
+                if not post:return self.send(200,db.tasks(user,mine=parse_qs(urlparse(self.path).query).get('mine',[''])[0]=='1'))
                 title=str(b.get('title','')).strip()
                 kind=b.get('kind','movie')
                 if kind not in ('movie','episode','track'):raise ValueError('媒体类型无效')
                 identity=b.get('identity') or 'unresolved:'+kind+':'+digest(' '.join(title.casefold().split()))
-                return self.send(201,db.request(user,identity,title,b.get('min_age',99)))
+                result=db.request(user,identity,title,b.get('min_age',99));db.audit(user,'request',title);return self.send(201,result)
             if path=='/api/review' and post:db.review(user,int(b['task']),bool(b['approve']));return self.send(200,{'ok':True})
             if path=='/api/invites' and post:return self.send(201,{'code':db.invite(user,int(b['age']))})
             if path=='/api/notifications':return self.send(200,db.query('SELECT id,message,created FROM notifications WHERE user=? ORDER BY id DESC',(user['id'],)))
             if path=='/api/admin' and not post:
                 db.require_admin(user)
-                return self.send(200,{'users':db.query('SELECT id,name,age,role FROM users'),'libraries':db.query('SELECT l.*,s.kind,s.path,s.min_age FROM libraries l LEFT JOIN library_sources s ON s.library=l.id'),'grants':db.query('SELECT * FROM grants')})
+                users=db.query('SELECT id,name,age,role FROM users')
+                for u in users:u['access']=db.access(u['id']);u['last_visit']=db.query("SELECT MAX(created) time FROM activity WHERE user=? AND event='login'",(u['id'],))[0]['time']
+                return self.send(200,{'users':users,'libraries':db.query('SELECT l.*,s.kind,s.path,s.min_age FROM libraries l LEFT JOIN library_sources s ON s.library=l.id'),'grants':db.query('SELECT * FROM grants'),'defaults':db.default_access()})
+            if path=='/api/settings':
+                db.require_admin(user)
+                if post:db.update_settings(user,b)
+                return self.send(200,{'password_policy':db.password_policy(),'default_access':db.default_access(),'log_days':db.setting('log_days',30)})
+            if path=='/api/activity' and not post:
+                db.require_admin(user);args=parse_qs(urlparse(self.path).query);uid=int(args.get('user',['0'])[0]);event=args.get('event',[''])[0];since=float(args.get('since',['0'])[0]);until=float(args.get('until',[str(time.time())])[0]);offset=max(0,int(args.get('offset',['0'])[0]))
+                return self.send(200,db.query("SELECT id,user,name,event,detail,created FROM activity WHERE (?=0 OR user=?) AND (?='' OR event=?) AND created>=? AND created<=? ORDER BY id DESC LIMIT 100 OFFSET ?",(uid,uid,event,event,since,until,offset)))
+            if path=='/api/scan-jobs':
+                db.require_admin(user)
+                return self.send(200,db.query('SELECT j.*,l.name FROM index_jobs j LEFT JOIN libraries l ON l.id=j.library ORDER BY j.id DESC LIMIT 100'))
+            if path=='/api/scan-schedule':
+                db.require_admin(user)
+                if post:
+                    hour=int(b.get('hour',3))
+                    if not 0<=hour<=23:raise ValueError('运行时间无效')
+                    db.put_setting('scan_schedule',{'enabled':bool(b.get('enabled')),'hour':hour});db.audit(user,'settings','修改本地扫描计划')
+                return self.send(200,db.setting('scan_schedule',{'enabled':False,'hour':3}))
             if path=='/api/system' and not post:
                 db.require_admin(user)
                 return self.send(200,{'version':'0.3.0','database':'PostgreSQL' if os.environ.get('NAS_DATABASE_DSN') else 'SQLite','registration':'invite_only','storage':'read_only_local', 'integrations':{'PT':'not_connected','qBittorrent':'not_connected','TMDB':'not_connected','CD2/115':'not_connected','微信':'not_connected','转码':'not_connected','归档':'not_connected'}})
@@ -112,20 +155,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,next(m for m in db.catalog(user,mid=mid) if m['id']==mid))
             if path=='/api/directories' and not post:
                 db.require_admin(user)
-                value=parse_qs(urlparse(self.path).query).get('path',[''])[0]
-                return self.send(200,browse(MEDIA,value))
+                args=parse_qs(urlparse(self.path).query)
+                return self.send(200,browse(MEDIA,args.get('path',[''])[0],args.get('after',[''])[0],args.get('q',[''])[0]))
             if path=='/api/libraries/delete' and post:
                 db.require_admin(user);lid=int(b['library'])
                 if not db.query('SELECT id FROM libraries WHERE id=?',(lid,)):raise ValueError('库不存在')
                 with db.db:
                     db.db.execute('DELETE FROM records WHERE media IN (SELECT id FROM media WHERE library=?)',(lid,))
-                    for table in ('media','grants','library_sources'):db.db.execute('DELETE FROM '+table+' WHERE library=?',(lid,))
+                    for table in ('media','grants','library_sources','index_jobs'):db.db.execute('DELETE FROM '+table+' WHERE library=?',(lid,))
                     db.db.execute('DELETE FROM libraries WHERE id=?',(lid,))
-                return self.send(200,{'ok':True,'files_deleted':False})
+                db.audit(user,'library_delete',str(lid));return self.send(200,{'ok':True,'files_deleted':False})
             if path=='/api/libraries/config' and post:
+                if b.get('background'):return self.send(202,enqueue(db,user,MEDIA,b,int(b['library'])))
                 return self.send(200,save_library(db,user,MEDIA,b,int(b['library'])))
             if path=='/api/libraries' and post:
                 db.require_admin(user)
+                if b.get('background'):return self.send(202,enqueue(db,user,MEDIA,b))
                 if 'kind' in b:return self.send(201,save_library(db,user,MEDIA,b))
                 name=str(b['name']).strip()
                 if not name or len(name)>100:raise ValueError('库名称无效')
@@ -153,7 +198,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith('/stream/') and not post:return self.stream(db.media(user,int(path.split('/')[-1])))
             return self.send(404,{'error':'接口不存在'})
         except PermissionError as e:self.send(403,{'error':'需要登录、管理员权限或目录读取权限'})
-        except (ValueError,KeyError,TypeError,json.JSONDecodeError):self.send(400,{'error':'输入无效或状态不允许'})
+        except ValueError as e:self.send(400,{'error':str(e) or '输入无效或状态不允许'})
+        except (KeyError,TypeError,json.JSONDecodeError):self.send(400,{'error':'输入无效或状态不允许'})
         except Exception:self.send(500,{'error':'服务内部错误'})
         finally:db.db.close()
     def stream(self,media):
@@ -182,6 +228,7 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError):pass
 
 def main():
+    threading.Thread(target=worker,args=(DATA,MEDIA),daemon=True).start()
     server=ThreadingHTTPServer((os.environ.get('NAS_HOST','127.0.0.1'),int(os.environ.get('NAS_PORT','8787'))),Handler)
     print('[DONE] NAS 影音之旅服务已启动',flush=True);server.serve_forever()
 if __name__=='__main__':main()
