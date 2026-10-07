@@ -18,6 +18,7 @@ def main():
             if one!=two:raise ValueError('两次密码不同')
             db.admin(a.name,one);print('[DONE] 管理员已建立')
         elif a.command=='backup':
+            if os.environ.get('NAS_DATABASE_DSN'):raise ValueError('PostgreSQL 使用数据库容器的 pg_dump 备份；原 SQLite 命令不能备份当前 PostgreSQL')
             if not a.file:raise ValueError('需指定备份目标 --file')
             path=Path(a.file)
             if path.exists():raise ValueError('目标已存在，避免覆盖')

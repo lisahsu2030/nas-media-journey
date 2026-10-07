@@ -1,1 +1,34 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NAS 影音之旅</title><link rel="stylesheet" href="style.css"><body><header><h1>NAS 影音之旅</h1><span id="identity">家庭影音，随时续播</span><button id="logout" hidden>退出</button></header><main><p id="message" role="status"></p><section id="setup" hidden><h2>首次设置管理员</h2><p>请先在可信局域网完成设置，再配置外网访问。没有默认账号或密码。</p><form id="setupForm"><input name="name" placeholder="管理员用户名" minlength="2" maxlength="40" required autocomplete="username"><input name="password" type="password" minlength="12" maxlength="256" placeholder="密码至少12字" required autocomplete="new-password"><input name="confirm" type="password" minlength="12" maxlength="256" placeholder="再次输入密码" required autocomplete="new-password"><button>建立管理员</button></form></section><section id="auth" hidden><h2>欢迎回家</h2><form id="login"><input name="name" placeholder="用户名" required autocomplete="username"><input name="password" type="password" placeholder="密码" required autocomplete="current-password"><button>登录</button></form><details><summary>使用邀请码注册</summary><form id="register"><input name="code" placeholder="邀请码" required><input name="name" placeholder="用户名" required><input name="password" type="password" minlength="12" placeholder="密码至少12字" required autocomplete="new-password"><button>注册</button></form></details></section><section id="workspace" hidden><nav><button data-view="all">全部</button><button data-view="movie">电影</button><button data-view="episode">电视剧</button><button data-view="track">音乐</button><button data-view="favorites">收藏</button></nav><form id="search"><input name="q" placeholder="搜索有权限的媒体库"><button>搜索</button></form><div id="catalog"></div><h2>想看的内容</h2><p>提交明确媒体身份；真实站点未接入，申请不会自动开始下载。</p><form id="request"><input name="identity" placeholder="稳定身份，例如 tmdb:movie:123" required><input name="title" placeholder="片名" required><button>提交申请</button></form><div id="tasks"></div><h2>个人通知</h2><div id="notifications"></div><section id="admin" hidden><h2>管理员</h2><form id="invite"><select name="age"><option value="0">儿童：12岁以下</option><option value="12">未成年人：12–17岁</option><option value="18">成年人</option></select><button>生成七天单次邀请码</button></form><output id="inviteCode"></output><form id="library"><input name="name" placeholder="新媒体库名称" required><button>建立媒体库</button></form><form id="grant"><select name="user" id="users"></select><select name="library" id="libraries"></select><select name="allowed"><option value="yes">授权</option><option value="no">撤销</option></select><button>保存访问权限</button></form><form id="import"><input name="library" type="number" placeholder="媒体库ID" required><select name="kind"><option value="movie">电影</option><option value="episode">单集</option><option value="track">曲目</option></select><input name="title" placeholder="标题" required><input name="path" placeholder="媒体目录相对路径" required><input name="artist" placeholder="歌手"><input name="album" placeholder="专辑"><select name="min_age"><option value="99">未评级：隐藏</option><option value="0">全龄</option><option value="12">12岁以上</option><option value="18">仅成年人</option></select><button>索引现有文件</button></form><p id="libraryInfo"></p></section></section></main><aside id="player" hidden><strong id="nowPlaying"></strong><video id="video" controls playsinline></video><audio id="audio" controls></audio><button id="next">下一首</button><label><input id="loop" type="checkbox">单曲循环</label><button id="stop">停止</button><p>当前使用浏览器原生播放；格式不兼容时尚无自动转码。</p></aside><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NAS 影音之旅</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="authPage" hidden></div>
+<div id="shell" hidden>
+<aside class="sidebar" id="sidebar">
+<a class="brand" href="/" data-route="/"><span class="brand-icon">N</span><span>NAS <b>影音之旅</b><small>私享每一段好时光</small></span></a>
+<div class="nav-label" id="navLabel">媒体库</div><nav id="navigation" aria-label="主要导航"></nav>
+<div class="sidebar-bottom"><span class="status-dot"></span>家庭媒体空间<small>共享内容 · 独立记录</small></div>
+</aside>
+<div class="main-shell">
+<header class="topbar">
+<button class="icon-button mobile-menu" id="menuToggle" aria-label="展开菜单">☰</button>
+<form id="searchForm" class="global-search"><span aria-hidden="true">⌕</span><input id="searchInput" name="q" placeholder="搜索电影、电视剧和音乐" aria-label="搜索媒体"><button class="search-submit" aria-label="搜索">搜索</button></form>
+<div class="topbar-actions"><button class="icon-button" id="notificationToggle" aria-label="个人通知">♧<span id="notificationCount" class="badge" hidden></span></button><a id="avatar" class="avatar" href="/account" data-route="/account" aria-label="个人账户"></a></div>
+</header>
+<div id="toast" role="status" hidden></div>
+<section id="notificationPanel" class="notification-panel" hidden><h3>个人通知</h3><div id="notifications"></div></section>
+<main id="content" tabindex="-1"></main>
+<footer class="page-footer">NAS 影音之旅 <span>属于你的家庭影音空间</span></footer>
+</div>
+</div>
+<div id="videoStage" class="video-stage" hidden><button id="closeVideo" class="icon-button" aria-label="关闭视频">×</button><h2 id="videoTitle"></h2><video id="video" controls playsinline></video></div>
+<aside id="player" class="player-bar" hidden aria-label="音乐播放器">
+<div class="playing-cover" aria-hidden="true">♫</div><div class="playing-title"><strong id="nowPlaying"></strong><span id="nowArtist"></span></div>
+<audio id="audio" controls></audio><button id="nextTrack" class="icon-button" aria-label="下一首">▸▸</button><button id="loopTrack" class="icon-button" aria-label="单曲循环" aria-pressed="false">↻</button><button id="showQueue" class="icon-button" aria-label="播放队列">≡</button><button id="stopAudio" class="icon-button" aria-label="停止播放">×</button>
+<div id="queuePanel" hidden></div>
+</aside>
+<script src="/app.js"></script>
+</body></html>

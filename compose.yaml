@@ -8,17 +8,23 @@ services:
         PYTHON_BASE: public.ecr.aws/docker/library/python:3.12-slim
     user: "10001:10001"
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       # 改成你的NAS局域网IP；默认只允许NAS本机访问。
       - "127.0.0.1:8787:8787"
     environment:
+      NAS_DATABASE_PASSWORD_FILE: /run/nas-credentials/password
+      NAS_DATABASE_DSN: "dbname=nas user=nas_app host=postgres connect_timeout=5"
       # 改成浏览器实际使用的网址，例如 http://192.168.0.62:8787
       NAS_PUBLIC_ORIGIN: "http://127.0.0.1:8787"
       NAS_SECURE_COOKIE: "0"
       NAS_ALLOW_WEB_SETUP: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - nas-data:/srv/nas/data
+      - ./data:/srv/nas/data
+      - ./postgres/credentials:/run/nas-credentials:ro
       # ./media可放少量测试副本，或替换为NAS实际媒体目录绝对路径。
       - ./media:/srv/nas/media:ro
     security_opt:
@@ -26,5 +32,22 @@ services:
     cap_drop:
       - ALL
 
-volumes:
-  nas-data:
+  postgres:
+    build:
+      context: ./docker
+      dockerfile: Postgres.Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nas
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      NAS_APP_UID: "10001"
+      NAS_APP_GID: "10001"
+    volumes:
+      - ./postgres/data:/var/lib/postgresql/data
+      - ./postgres/credentials:/run/nas-credentials
+      - ./data:/run/nas-app-data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nas_app -d nas"]
+      interval: 5s
+      timeout: 3s
+      retries: 20

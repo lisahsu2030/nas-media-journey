@@ -6,3 +6,6 @@ backups
 __pycache__
 tests
 docs
+
+postgres/
+before-*/

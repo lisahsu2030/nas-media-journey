@@ -4,6 +4,7 @@ import hmac
 import secrets
 import sqlite3
 import time
+import os
 from pathlib import Path
 
 SCHEMA = '''
@@ -12,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NU
 CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, age INTEGER NOT NULL, expires REAL NOT NULL, used INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS libraries(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS library_sources(library INTEGER PRIMARY KEY, kind TEXT NOT NULL, path TEXT NOT NULL, min_age INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS grants(user INTEGER, library INTEGER, PRIMARY KEY(user,library));
 CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY, library INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, path TEXT NOT NULL, min_age INTEGER NOT NULL, artist TEXT DEFAULT '', album TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS records(user INTEGER, media INTEGER, position REAL DEFAULT 0, favorite INTEGER DEFAULT 0, played REAL, PRIMARY KEY(user,media));
@@ -33,11 +35,18 @@ def password_ok(value, stored):
 
 class Store:
     def __init__(self, path):
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, timeout=15)
-        self.db.row_factory = sqlite3.Row
-        self.db.executescript(SCHEMA)
+        dsn=os.environ.get('NAS_DATABASE_DSN')
+        if dsn:
+            from .postgres import Connection
+            self.db=Connection(dsn,SCHEMA)
+        else:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            self.db = sqlite3.connect(path, timeout=15)
+            self.db.row_factory = sqlite3.Row
+            self.db.executescript(SCHEMA)
         self.db.execute("INSERT OR IGNORE INTO settings SELECT 'initialized','1' WHERE EXISTS(SELECT 1 FROM users) OR EXISTS(SELECT 1 FROM media) OR EXISTS(SELECT 1 FROM libraries) OR EXISTS(SELECT 1 FROM tasks) OR EXISTS(SELECT 1 FROM invites)")
+        self.db.execute('UPDATE users SET age=0 WHERE age>0 AND age<18')
+        self.db.execute('UPDATE invites SET age=0 WHERE age>0 AND age<18')
         self.db.commit()
     def query(self, sql, args=()):
         return [dict(r) for r in self.db.execute(sql, args)]
@@ -61,7 +70,7 @@ class Store:
         if not 2 <= len(name) <= 40 or not 12 <= len(password) <= 256: raise ValueError('用户名需2–40字，密码需12–256字')
     def invite(self, admin, age):
         self.require_admin(admin)
-        if age not in (0,12,18): raise ValueError('年龄权限只能为0、12或18')
+        if age not in (0,18): raise ValueError('成员分组只能为儿童或成年')
         code=secrets.token_urlsafe(24)
         self.execute('INSERT INTO invites(code,age,expires) VALUES(?,?,?)',(digest(code),age,time.time()+86400*7))
         return code
@@ -88,10 +97,10 @@ class Store:
     @staticmethod
     def require_admin(user):
         if user['role']!='admin': raise PermissionError('需要管理员权限')
-    def catalog(self,user,q=''):
-        return self.query('''SELECT m.id,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? WHERE (?='admin' OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND m.title LIKE ? ORDER BY m.id DESC''',(user['id'],user['role'],user['id'],user['age'],'%'+q+'%'))
+    def catalog(self,user,q='',limit=100,offset=0,mid=None,kind='',favorite=False):
+        return self.query('''SELECT m.id,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? WHERE (?='admin' OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND NOT EXISTS(SELECT 1 FROM library_sources ls WHERE ls.library=m.library AND ((ls.path<>'' AND substr(m.path,1,length(ls.path)+1)<>ls.path||'/') OR ls.kind<>m.kind)) AND lower(m.title) LIKE lower(?) AND (?='' OR m.kind=?) AND (?=0 OR COALESCE(r.favorite,0)=1) AND COALESCE(?,m.id)=m.id ORDER BY m.id DESC LIMIT ? OFFSET ?''',(user['id'],user['role'],user['id'],user['age'],'%'+q+'%',kind,kind,int(bool(favorite)),mid,min(200,max(1,int(limit))),max(0,int(offset))))
     def media(self,user,mid):
-        if not any(m['id']==mid for m in self.catalog(user)): raise PermissionError('媒体不存在或无权访问')
+        if not any(m['id']==mid for m in self.catalog(user,mid=mid)): raise PermissionError('媒体不存在或无权访问')
         return self.query('SELECT * FROM media WHERE id=?',(mid,))[0]
     def record(self,user,mid,position=None,favorite=None):
         self.media(user,mid)
@@ -112,6 +121,45 @@ class Store:
         return task
     def tasks(self,user):
         return self.query("SELECT t.* FROM tasks t WHERE ?='admin' OR EXISTS(SELECT 1 FROM requesters r WHERE r.task=t.id AND r.user=?)",(user['role'],user['id']))
+    def create_user(self,actor,b):
+        self.require_admin(actor)
+        name=str(b.get('name','')).strip();password=b.get('password','');self.validate(name,password)
+        if password!=b.get('confirm'):raise ValueError('两次密码不同')
+        role=b.get('role','member');age=int(b.get('age',0));ids=b.get('libraries',[])
+        if role not in ('admin','member') or age not in (0,18) or not isinstance(ids,list):raise ValueError('账户信息无效')
+        ids=set(int(x) for x in ids)
+        hashed=password_hash(password)
+        try:
+            self.db.execute('BEGIN IMMEDIATE')
+            if self.query('SELECT id FROM users WHERE name=?',(name,)):raise ValueError('用户名已存在')
+            if ids-set(x['id'] for x in self.query('SELECT id FROM libraries')):raise ValueError('授权库不存在')
+            uid=self.db.execute('INSERT INTO users(name,password,role,age) VALUES(?,?,?,?)',(name,hashed,role,18 if role=='admin' else age)).lastrowid
+            self.db.executemany('INSERT INTO grants VALUES(?,?)',[(uid,lid) for lid in ids]);self.db.commit();return uid
+        except Exception:
+            self.db.rollback();raise
+    def edit_user(self,actor,uid,b,delete=False):
+        self.require_admin(actor)
+        try:
+            self.db.execute('BEGIN IMMEDIATE')
+            rows=self.query('SELECT id,name,role,age FROM users WHERE id=?',(uid,))
+            if not rows:raise ValueError('用户不存在')
+            old=rows[0];role=b.get('role',old['role']);age=int(b.get('age',old['age']));name=str(b.get('name',old['name'])).strip()
+            if role not in ('admin','member') or age not in (0,18) or not 2<=len(name)<=40:raise ValueError('用户信息无效')
+            if old['role']=='admin' and (delete or role!='admin') and len(self.query("SELECT id FROM users WHERE role='admin'"))<=1:raise ValueError('不能删除或降级最后一个管理员')
+            if delete:
+                for table in ('grants','records','requesters','notifications','sessions'):self.db.execute('DELETE FROM '+table+' WHERE user=?',(uid,))
+                self.db.execute('DELETE FROM users WHERE id=?',(uid,))
+            else:
+                self.db.execute('UPDATE users SET name=?,role=?,age=? WHERE id=?',(name,role,18 if role=='admin' else age,uid))
+                if 'libraries' in b:
+                    if not isinstance(b['libraries'],list):raise ValueError('授权库需为列表')
+                    ids=set(int(x) for x in b['libraries']);valid=set(x['id'] for x in self.query('SELECT id FROM libraries'))
+                    if ids-valid:raise ValueError('授权库不存在')
+                    self.db.execute('DELETE FROM grants WHERE user=?',(uid,))
+                    self.db.executemany('INSERT INTO grants VALUES(?,?)',[(uid,lid) for lid in ids])
+            self.db.commit()
+        except Exception:
+            self.db.rollback();raise
     def review(self,user,tid,approve):
         self.require_admin(user)
         if not self.query("SELECT id FROM tasks WHERE id=? AND status='pending_review'",(tid,)):raise ValueError('任务不在待审核状态')
