@@ -77,6 +77,19 @@ class HTTPTest(unittest.TestCase):
         db=Store(server.DATA/'nas.sqlite')
         for table in ('sessions','grants','records','requesters','notifications'):self.assertEqual(db.query('SELECT * FROM '+table+' WHERE user=2'),[])
         self.assertEqual(len(db.query('SELECT * FROM media')),1);db.db.close();self.assertTrue((server.MEDIA/'song.wav').exists())
+    def test_admin_direct_creation_and_atomic_validation(self):
+        admin={'Cookie':'nas_session='+self.admin_token,'X-NAS-Request':'1'};child={'Cookie':'nas_session='+self.token,'X-NAS-Request':'1'}
+        payload={'name':'new member','password':'new-account-password','confirm':'new-account-password','role':'member','age':0,'libraries':[1]}
+        self.assertEqual(self.call('/api/users/create',child,json.dumps(payload))[0],403)
+        for invalid in (dict(payload,confirm='different'),dict(payload,libraries=[999]),dict(payload,age=12)):
+            self.assertEqual(self.call('/api/users/create',admin,json.dumps(invalid))[0],400)
+        s=Store(server.DATA/'nas.sqlite');self.assertEqual(len(s.query('SELECT * FROM users')),2);s.db.close()
+        status,_,body=self.call('/api/users/create',admin,json.dumps(payload));self.assertEqual(status,201);uid=json.loads(body)['id'];self.assertNotIn(b'password',body)
+        self.assertEqual(self.call('/api/users/create',admin,json.dumps(payload))[0],400)
+        s=Store(server.DATA/'nas.sqlite');token=s.login(payload['name'],payload['password']);self.assertEqual(s.user(token)['age'],0);self.assertNotEqual(s.query('SELECT password FROM users WHERE id=?',(uid,))[0]['password'],payload['password']);self.assertEqual(len(s.query('SELECT * FROM grants WHERE user=?',(uid,))),1);s.db.close()
+        self.assertEqual(len(json.loads(self.call('/api/catalog',{'Cookie':'nas_session='+token})[2])),1)
+        payload.update(name='second admin',role='admin');status,_,body=self.call('/api/users/create',admin,json.dumps(payload));self.assertEqual(status,201)
+        s=Store(server.DATA/'nas.sqlite');self.assertEqual(s.query('SELECT age FROM users WHERE id=?',(json.loads(body)['id'],))[0]['age'],18);s.db.close()
     def test_csrf_and_traversal(self):
         self.assertEqual(self.call('/api/records',{'Cookie':'nas_session='+self.token},json.dumps({'media':1,'position':30}))[0],403)
         self.assertEqual(self.call('/../app/core.py')[0],404)

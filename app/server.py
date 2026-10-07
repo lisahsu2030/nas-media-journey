@@ -130,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
                 name=str(b['name']).strip()
                 if not name or len(name)>100:raise ValueError('库名称无效')
                 return self.send(201,{'id':db.execute('INSERT INTO libraries(name) VALUES(?)',(name,))})
+            if path=='/api/users/create' and post:
+                return self.send(201,{'id':db.create_user(user,b)})
             if path in ('/api/users/edit','/api/users/delete') and post:
                 db.edit_user(user,int(b['user']),b,path.endswith('delete'));return self.send(200,{'ok':True})
             if path=='/api/users/group' and post:

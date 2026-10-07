@@ -121,6 +121,22 @@ class Store:
         return task
     def tasks(self,user):
         return self.query("SELECT t.* FROM tasks t WHERE ?='admin' OR EXISTS(SELECT 1 FROM requesters r WHERE r.task=t.id AND r.user=?)",(user['role'],user['id']))
+    def create_user(self,actor,b):
+        self.require_admin(actor)
+        name=str(b.get('name','')).strip();password=b.get('password','');self.validate(name,password)
+        if password!=b.get('confirm'):raise ValueError('两次密码不同')
+        role=b.get('role','member');age=int(b.get('age',0));ids=b.get('libraries',[])
+        if role not in ('admin','member') or age not in (0,18) or not isinstance(ids,list):raise ValueError('账户信息无效')
+        ids=set(int(x) for x in ids)
+        hashed=password_hash(password)
+        try:
+            self.db.execute('BEGIN IMMEDIATE')
+            if self.query('SELECT id FROM users WHERE name=?',(name,)):raise ValueError('用户名已存在')
+            if ids-set(x['id'] for x in self.query('SELECT id FROM libraries')):raise ValueError('授权库不存在')
+            uid=self.db.execute('INSERT INTO users(name,password,role,age) VALUES(?,?,?,?)',(name,hashed,role,18 if role=='admin' else age)).lastrowid
+            self.db.executemany('INSERT INTO grants VALUES(?,?)',[(uid,lid) for lid in ids]);self.db.commit();return uid
+        except Exception:
+            self.db.rollback();raise
     def edit_user(self,actor,uid,b,delete=False):
         self.require_admin(actor)
         try:
