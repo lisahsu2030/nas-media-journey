@@ -37,6 +37,16 @@ class PresentationHTTPTest(http_fixture.HTTPTest):
         with self.assertRaises(ValueError):save_config(db,u,server.DATA,{'metadata_path':str(server.MEDIA)})
         with self.assertRaises(ValueError):save_config(db,u,server.DATA,{'metadata_path':new['cache_path']})
         self.assertEqual(config(db,server.DATA)['metadata_path'],new['metadata_path']);db.db.close()
-# Only run the two new acceptance tests; existing HTTP coverage already runs separately.
+    def test_background_metadata_refresh_finishes_and_preserves_file(self):
+        from app import server
+        original=(server.MEDIA/'song.wav').read_bytes();(server.MEDIA/'song.nfo').write_text('<movie><rating>9.1</rating><year>2024</year></movie>')
+        h={'Cookie':'nas_session='+self.admin_token,'Content-Type':'application/json','X-NAS-Request':'1'}
+        status,_,body=self.call('/api/libraries/metadata',h,json.dumps({'library':1}));self.assertEqual(status,202);jid=json.loads(body)['job']
+        for _ in range(100):
+            db=Store(server.DATA/'nas.sqlite');job=db.query('SELECT status FROM index_jobs WHERE id=?',(jid,))[0]['status'];db.db.close()
+            if job!='metadata_running':break
+            time.sleep(.02)
+        self.assertEqual(job,'done');db=Store(server.DATA/'nas.sqlite');self.assertEqual(db.query('SELECT rating FROM media_metadata WHERE media=1')[0]['rating'],9.1);db.db.close();self.assertEqual((server.MEDIA/'song.wav').read_bytes(),original)
+# Only run the new acceptance tests; existing HTTP coverage already runs separately.
 for name in list(vars(http_fixture.HTTPTest)):
     if name.startswith('test_'):setattr(PresentationHTTPTest,name,None)
