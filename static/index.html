@@ -10,18 +10,19 @@
 <aside class="sidebar" id="sidebar">
 <a class="brand" href="/" data-route="/"><span class="brand-icon">N</span><span>NAS <b>影音之旅</b><small>私享每一段好时光</small></span></a>
 <div class="nav-label" id="navLabel">媒体库</div><nav id="navigation" aria-label="主要导航"></nav>
-<div class="sidebar-bottom"><span class="status-dot"></span>家庭媒体空间<small>共享内容 · 独立记录</small></div>
+<div class="sidebar-bottom"><span class="status-dot"></span>家庭媒体空间<small>共享内容 · 独立记录</small><small id="versionLabel"></small></div>
 </aside>
 <div class="main-shell">
 <header class="topbar">
 <button class="icon-button mobile-menu" id="menuToggle" aria-label="展开菜单">☰</button>
 <form id="searchForm" class="global-search" hidden><span aria-hidden="true">⌕</span><input id="searchInput" name="q" placeholder="搜索电影、电视剧和音乐" aria-label="搜索媒体"><button class="search-submit" aria-label="搜索">搜索</button></form>
-<div class="topbar-actions"><button class="icon-button" id="searchToggle" aria-label="搜索">⌕</button><button class="icon-button" id="notificationToggle" aria-label="个人通知">♧<span id="notificationCount" class="badge" hidden></span></button><a id="avatar" class="avatar" href="/account" data-route="/account" aria-label="个人账户"></a><a id="settingsEntry" class="icon-button" href="/account" data-route="/account" aria-label="设置">⚙</a></div>
+<div class="topbar-actions"><button class="icon-button" id="searchToggle" aria-label="搜索"><svg viewBox="0 0 24 24" class="nav-icon" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button><button class="icon-button" id="notificationToggle" aria-label="个人通知"><svg viewBox="0 0 24 24" class="nav-icon" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM9 21h6"/></svg><span id="notificationCount" class="badge" hidden></span></button><button id="avatar" class="avatar" aria-label="用户菜单" aria-expanded="false"></button><a id="settingsEntry" class="icon-button" href="/account" data-route="/account" aria-label="设置">⚙</a></div>
 </header>
 <div id="toast" role="status" hidden></div>
 <section id="notificationPanel" class="notification-panel" hidden><h3>个人通知</h3><div id="notifications"></div></section>
+<section id="userPanel" class="notification-panel" hidden></section>
 <main id="content" tabindex="-1"></main>
-<footer class="page-footer">NAS 影音之旅 <span>属于你的家庭影音空间</span></footer>
+<footer class="page-footer">属于你的家庭影音空间</footer>
 </div>
 </div>
 <div id="videoStage" class="video-stage" hidden><header class="video-heading"><button id="closeVideo" class="icon-button" aria-label="返回详情">←</button><h2 id="videoTitle"></h2><button id="videoInfo" class="icon-button" aria-label="播放信息">ⓘ</button></header><video id="video" playsinline></video><div class="video-controls"><input id="videoSeek" type="range" min="0" max="1000" value="0" aria-label="播放进度"><div class="video-control-row"><button id="videoPause" class="icon-button" aria-label="播放或暂停">▷</button><button id="videoBack" class="icon-button" aria-label="后退十秒">↶10</button><button id="videoForward" class="icon-button" aria-label="前进十秒">10↷</button><span id="videoTime">0:00 / 0:00</span><span class="control-spacer"></span><button id="videoSpeed" class="icon-button" aria-label="倍速">倍速</button><button id="videoSubtitle" class="icon-button" aria-label="字幕">CC</button><button id="videoSettings" class="icon-button" aria-label="播放器设置">⚙</button><button id="videoMute" class="icon-button" aria-label="静音">♪</button><button id="videoPip" class="icon-button" aria-label="画中画">▣</button><button id="videoFullscreen" class="icon-button" aria-label="全屏">⛶</button></div></div></div>

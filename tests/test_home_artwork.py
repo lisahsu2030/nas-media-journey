@@ -32,6 +32,26 @@ class HomeArtworkTest(unittest.TestCase):
             self.assertEqual([m['id'] for m in store.catalog(user,sort='DROP TABLE media')],[3,2,1])
             store.db.close()
 
+    def test_favorites_order_count_and_watched_are_personal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store=Store(Path(folder)/'db');store.admin('admin','test-password-123')
+            user=store.user(store.login('admin','test-password-123'))
+            library=store.execute("INSERT INTO libraries(name) VALUES('Movies')")
+            for title in ('First','Second'):
+                store.execute("INSERT INTO media(library,kind,title,path,min_age) VALUES(?,'movie',?,'movie.mp4',0)",(library,title))
+            store.record(user,2,favorite=True);store.record(user,1,favorite=True)
+            self.assertEqual([m['id'] for m in store.catalog(user,favorite=True,sort='favorite_newest')],[1,2])
+            self.assertEqual(store.catalog(user,favorite=True,count=True),2)
+            store.record(user,1,position=35)
+            self.assertEqual([m['id'] for m in store.catalog(user,favorite=True,watched='yes')],[1])
+            self.assertEqual(store.catalog(user,favorite=True,watched='no',count=True),1)
+            before=store.query('SELECT created FROM favorite_times WHERE media=1')[0]['created']
+            store.record(user,1,favorite=True)
+            self.assertEqual(before,store.query('SELECT created FROM favorite_times WHERE media=1')[0]['created'])
+            store.record(user,1,favorite=False)
+            self.assertEqual(store.catalog(user,favorite=True,count=True),1)
+            store.db.close()
+
     def test_artwork_scope_and_preference(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)/'root';root.mkdir()
