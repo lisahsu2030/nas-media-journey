@@ -112,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/home' and not post:return self.send(200,db.home(user))
             if path=='/api/catalog' and not post:
                 args=parse_qs(urlparse(self.path).query)
-                return self.send(200,db.catalog(user,args.get('q',[''])[0],int(args.get('limit',['100'])[0]),int(args.get('offset',['0'])[0]),kind=args.get('kind',[''])[0],favorite=args.get('favorite',['0'])[0]=='1',library=int(args['library'][0]) if 'library' in args else None,sort=args.get('sort',['newest'])[0]))
+                return self.send(200,db.catalog(user,args.get('q',[''])[0],int(args.get('limit',['100'])[0]),int(args.get('offset',['0'])[0]),kind=args.get('kind',[''])[0],favorite=args.get('favorite',['0'])[0]=='1',library=int(args['library'][0]) if 'library' in args else None,sort=args.get('sort',['newest'])[0],watched=args.get('watched',[''])[0],count=args.get('count',['0'])[0]=='1'))
             if path=='/api/records' and post:
                 db.record(user,int(b['media']),b.get('position'),b.get('favorite'))
                 if 'favorite' in b:db.audit(user,'favorite',str(b['media'])+(' 收藏' if b['favorite'] else ' 取消收藏'))

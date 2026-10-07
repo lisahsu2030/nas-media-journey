@@ -23,6 +23,7 @@ function form(fields,label,fn){const f=el('form',{},[el('div',{class:'form-grid'
 function empty(title,description,icon='▣',cta){return el('div',{class:'empty-state'},[text('div',icon,'empty-icon'),text('h2',title),text('p',description),cta||null]);}
 function table(headers,rows){return el('div',{class:'table-wrap'},el('table',{},[el('thead',{},el('tr',{},headers.map(h=>text('th',h)))),el('tbody',{},rows.map(row=>el('tr',{},row.map(value=>el('td',{},value)))))]));}
 function nav(){const settings=location.pathname.startsWith('/admin')||location.pathname.startsWith('/account');$('navLabel').textContent=settings?'账户':'我的影音';const entry=([path,icon,label])=>el('a',{href:path,'data-route':path,class:'nav-link'+(path===location.pathname?' active':'')},[text('span',icon,'nav-icon'),label]);$('navigation').replaceChildren(...(settings?accountRoutes:routes).map(entry));if(settings&&me.role==='admin')$('navigation').append(text('div','影视服务器','nav-label'),...adminRoutes.map(entry));if(!settings)$('navigation').append(text('div','媒体库','nav-label'),...visibleLibraries.map(l=>entry(['/library/'+l.id,l.kind==='track'?'♫':'▤',l.name])));if(settings)$('navigation').append(link('← 返回首页','/','nav-link'));$('avatar').textContent=me.name.slice(0,1).toUpperCase();$('settingsEntry').setAttribute('data-route',me.role==='admin'?'/admin/libraries':'/account');$('settingsEntry').href=me.role==='admin'?'/admin/libraries':'/account';}
+let favoritesFiltersOpen=false;
 let currentDialog=null;
 function closeDialog(){if(!currentDialog)return;const {node,focus}=currentDialog;node.remove();currentDialog=null;document.body.classList.remove('dialog-open');if(focus?.isConnected)focus.focus();}
 function openDialog(title,body){closeDialog();if(body.tagName==='DETAILS')body.open=true;const focus=document.activeElement;const close=action('×',closeDialog,'icon-button');close.setAttribute('aria-label','关闭');const node=el('div',{class:'dialog-overlay'},el('section',{class:'ui-dialog',role:'dialog','aria-modal':'true','aria-label':title,tabindex:'-1'},[el('header',{class:'dialog-heading'},[text('h2',title),close]),body,el('footer',{class:'dialog-footer'},action('取消',closeDialog))]));const formNode=node.querySelector('form');if(formNode){formNode.id='dialog-form-'+(++fieldSequence);const submit=formNode.querySelector('button[type=submit]');if(submit){submit.setAttribute('form',formNode.id);node.querySelector('.dialog-footer').append(submit);}}node.onclick=e=>{if(e.target===node)closeDialog();};document.body.append(node);document.body.classList.add('dialog-open');currentDialog={node,focus};node.querySelector('section').focus();}
@@ -47,21 +48,43 @@ async function renderRoute(){if(!me)return;closeDialog();visibleLibraries=await 
  if(path==='/'&&!q){await renderHome();return;}
  const library=path.startsWith('/library/')?visibleLibraries.find(l=>l.id===Number(path.split('/')[2])):null;
  if(path.startsWith('/library/')&&!library){c.replaceChildren(empty('媒体库不可访问','该库不存在或你尚未获准访问。'));return;}
- const loadedItems=await api('catalog?sort='+encodeURIComponent(query.get('sort')||'newest')+'&q='+encodeURIComponent(q)+'&limit='+PAGE_SIZE+'&offset='+pageOffset+'&kind='+(query.get('kind')||{'/movies':'movie','/series':'episode','/music':'track'}[path]||'')+'&favorite='+(path==='/favorites'?'1':'0')+(library?'&library='+library.id:''));
+ const loadedItems=await api('catalog?sort='+encodeURIComponent(query.get('sort')||(path==='/favorites'?'favorite_newest':'newest'))+'&q='+encodeURIComponent(q)+'&limit='+PAGE_SIZE+'&offset='+pageOffset+'&kind='+(query.get('kind')||{'/movies':'movie','/series':'episode','/music':'track'}[path]||'')+'&watched='+encodeURIComponent(query.get('watched')||'')+'&favorite='+(path==='/favorites'?'1':'0')+(library?'&library='+library.id:''));
  if(location.pathname+location.search!==routeKey)return;items=loadedItems;
  const pagination=()=>el('div',{class:'detail-actions'},[pageOffset>0?action('上一页',async()=>{pageOffset=Math.max(0,pageOffset-PAGE_SIZE);await renderRoute();}):null,items.length===PAGE_SIZE?action('下一页',async()=>{pageOffset+=PAGE_SIZE;await renderRoute();}):null]);
  if(path.startsWith('/media/')){await renderDetail(Number(path.split('/')[2]));return;}
  if(q){c.replaceChildren(heading('搜索结果',`“${q}” · 仅搜索你有权限的媒体库`),sectionTitle('找到的内容',items.length),items.length?grid(items):empty('没有找到这部作品','换个关键词，或提交片名申请。影片审核与入库后会出现在这里。','⌕',link('提交片名申请','/requests','btn primary')),pagination());return;}
 
  const kind={'/movies':'movie','/series':'episode','/music':'track'}[path];const selected=path==='/favorites'||library?items:items.filter(m=>m.kind===kind);const title=library?.name||{'/movies':'电影','/series':'电视剧','/music':'音乐','/favorites':'收藏'}[path]||'媒体';c.replaceChildren(heading(title,''));
- if(path==='/favorites')c.append(el('div',{class:'filter-tabs'},[['','全部'],['movie','电影'],['episode','电视剧'],['track','音乐']].map(([value,label])=>link(label,path+(value?'?kind='+value:''),(query.get('kind')||'')===value?'active':''))));
+ if(path==='/favorites'){await renderFavoriteFilters(c,query,routeKey);if(location.pathname+location.search!==routeKey)return;}
+ if(path!=='/favorites'){
  const filter=selectField('筛选','kind',[['','全部类型'],['movie','电影'],['episode','电视剧'],['track','音乐']]);filter.querySelector('select').value=query.get('kind')||'';
  const sort=selectField('排序','sort',[['newest','添加日期：最新优先'],['oldest','添加日期：最早优先'],['title','名称：升序'],['title_desc','名称：降序']]);sort.querySelector('select').value=query.get('sort')||'newest';
  const layout=selectField('布局','layout',[['grid','海报'],['list','列表']]);layout.querySelector('select').value=query.get('layout')||'grid';const changed=()=>{const params=new URLSearchParams(location.search);params.set('kind',filter.querySelector('select').value);params.set('layout',layout.querySelector('select').value);params.set('sort',sort.querySelector('select').value);navigate(path+'?'+params);};filter.querySelector('select').onchange=changed;layout.querySelector('select').onchange=changed;sort.querySelector('select').onchange=changed;
  c.append(el('div',{class:'page-toolbar'},[filter,sort,layout,text('span',`本页 ${selected.length} 个媒体文件`,'subtext')]));
+ }
  if(!selected.length){c.append(pagination(),path==='/favorites'?empty('暂无收藏','收藏的内容会显示在这里。','♡'):emptyLibrary());return;}
  const contents=grid(selected);if(query.get('layout')==='list')contents.className='catalog-list';c.append(contents,pagination());
 
+}
+async function renderFavoriteFilters(c,query,routeKey){
+ const update=(key,value)=>{const p=new URLSearchParams(location.search);value?p.set(key,value):p.delete(key);return navigate('/favorites'+(p.size?'?'+p:''));};
+ const tab=(value,label)=>link(label,'/favorites'+(value?'?kind='+value:''),(query.get('kind')||'')===value?'active':'');
+ c.append(el('div',{class:'filter-tabs favorite-tabs'},[tab('','全部'),tab('movie','电影'),tab('episode','电视节目'),...['电视直播','单集','人物'].map(label=>el('button',{type:'button',disabled:'',title:'该收藏类型尚未接入'},label)),tab('track','音乐')]));
+ const params=new URLSearchParams({favorite:'1',count:'1',kind:query.get('kind')||'',watched:query.get('watched')||''});const total=await api('catalog?'+params);if(location.pathname+location.search!==routeKey)return;
+ const box=el('section',{class:'favorite-filter-panel',hidden:!favoritesFiltersOpen?'':null});if(favoritesFiltersOpen)box.removeAttribute('hidden');
+ const toggle=action('筛选 '+(favoritesFiltersOpen?'⌃':'⌄'),()=>{favoritesFiltersOpen=!favoritesFiltersOpen;box.hidden=!favoritesFiltersOpen;toggle.textContent='筛选 '+(favoritesFiltersOpen?'⌃':'⌄');toggle.setAttribute('aria-expanded',String(favoritesFiltersOpen));},'btn favorite-filter-toggle');toggle.setAttribute('aria-expanded',String(favoritesFiltersOpen));
+ const sortValue=query.get('sort')||'favorite_newest',byTitle=sortValue.startsWith('title'),ascending=sortValue==='title'||sortValue==='favorite_oldest';
+ const sort=el('details',{class:'favorite-sort-menu'});const summary=el('summary',{},(byTitle?'标题':'收藏时间')+' '+(ascending?'↑':'↓')+' ⌄');sort.append(summary);
+ const menu=el('div',{class:'favorite-sort-options',role:'group','aria-label':'收藏排序'});
+ const sortOption=(label,value,selected)=>{const button=action((selected?'✓ ':'')+label,()=>update('sort',value),'sort-option');button.setAttribute('aria-pressed',String(selected));return button;};
+ menu.append(sortOption('收藏时间',ascending?'favorite_oldest':'favorite_newest',!byTitle),sortOption('标题',ascending?'title':'title_desc',byTitle),el('hr'),sortOption('升序',byTitle?'title':'favorite_oldest',ascending),sortOption('降序',byTitle?'title_desc':'favorite_newest',!ascending));sort.append(menu);
+ c.append(el('div',{class:'favorite-toolbar'},[toggle,sort,text('span',`共 ${total} 项`,'favorite-total')]));
+ const row=(label,key,choices)=>el('div',{class:'favorite-filter-row'},[text('span',label,'filter-row-label'),el('div',{class:'filter-row-options'},choices.map(([v,t])=>{const btn=action(t,()=>update(key,v),'filter-choice'+((query.get(key)||'')===v?' active':''));btn.setAttribute('aria-pressed',String((query.get(key)||'')===v));return btn;}))]);
+ box.append(row('影视分类','kind',[['','全部'],['movie','电影'],['episode','电视节目'],['track','音乐']]));
+ for(const label of ['类型','分辨率','视频动态范围','音频规格','国家/地区','发行年份','匹配状态'])box.append(el('div',{class:'favorite-filter-row'},[text('span',label,'filter-row-label'),el('button',{class:'filter-choice active',disabled:'',title:'尚未采集此类元数据，目前仅可显示全部'},'全部')]));
+ box.append(row('是否已观看','watched',[['','全部'],['yes','已观看'],['no','未观看']]));
+ const watchedRow=box.lastElementChild;watchedRow.title='已观看指至少播放过30秒，不代表已看完。';
+ box.append(action('收起 ⌃',()=>{favoritesFiltersOpen=false;box.hidden=true;toggle.textContent='筛选 ⌄';toggle.setAttribute('aria-expanded','false');},'filter-collapse'));c.append(box);
 }
 function shelfHeading(name,path){return el('div',{class:'section-heading home-shelf-heading'},[path?link(name+' ›',path,'shelf-title'):text('h2',name)]);}
 function homeCard(m,wide=false){const n=card(m);n.classList.add('home-media-card');if(wide){n.classList.add('resume-card');const img=n.querySelector('img');if(img)img.src='/artwork/'+m.id+'?variant=backdrop';}if(wide&&m.position>0)n.append(text('span',`续播至 ${Math.floor(m.position/60)}分${Math.floor(m.position%60)}秒`,'resume-time'));return n;}

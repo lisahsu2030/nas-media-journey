@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS library_sources(library INTEGER PRIMARY KEY, kind TEX
 CREATE TABLE IF NOT EXISTS grants(user INTEGER, library INTEGER, PRIMARY KEY(user,library));
 CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY, library INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, path TEXT NOT NULL, min_age INTEGER NOT NULL, artist TEXT DEFAULT '', album TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS records(user INTEGER, media INTEGER, position REAL DEFAULT 0, favorite INTEGER DEFAULT 0, played REAL, PRIMARY KEY(user,media));
+CREATE TABLE IF NOT EXISTS favorite_times(user INTEGER, media INTEGER, created REAL NOT NULL, PRIMARY KEY(user,media));
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, identity TEXT UNIQUE NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, min_age INTEGER NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS requesters(task INTEGER, user INTEGER, PRIMARY KEY(task,user));
 CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user INTEGER, message TEXT NOT NULL, created REAL NOT NULL);
@@ -157,9 +158,12 @@ class Store:
     @staticmethod
     def require_admin(user):
         if user['role']!='admin': raise PermissionError('需要管理员权限')
-    def catalog(self,user,q='',limit=100,offset=0,mid=None,kind='',favorite=False,library=None,resume=False,sort='newest'):
-        ordering={'newest':'m.id DESC','oldest':'m.id ASC','title':'m.title ASC,m.id DESC','title_desc':'m.title DESC,m.id DESC'}.get(sort,'m.id DESC')
-        rows=self.query('''SELECT m.id,m.library,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? WHERE (?='admin' OR EXISTS(SELECT 1 FROM user_access a WHERE a.user=? AND a.mode='all') OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND NOT EXISTS(SELECT 1 FROM library_sources ls WHERE ls.library=m.library AND ((ls.path<>'' AND substr(m.path,1,length(ls.path)+1)<>ls.path||'/') OR ls.kind<>m.kind)) AND lower(m.title) LIKE lower(?) AND (?='' OR m.kind=?) AND (?=0 OR COALESCE(r.favorite,0)=1) AND COALESCE(?,m.id)=m.id AND COALESCE(?,m.library)=m.library AND (?=0 OR COALESCE(r.position,0)>0) ORDER BY CASE WHEN ?=1 THEN r.played ELSE NULL END DESC,'''+ordering+''' LIMIT ? OFFSET ?''',(user['id'],user['role'],user['id'],user['id'],user['age'],'%'+q+'%',kind,kind,int(bool(favorite)),mid,library,int(bool(resume)),int(bool(resume)),min(200,max(1,int(limit))),max(0,int(offset))))
+    def catalog(self,user,q='',limit=100,offset=0,mid=None,kind='',favorite=False,library=None,resume=False,sort='newest',watched='',count=False):
+        ordering={'newest':'m.id DESC','oldest':'m.id ASC','title':'m.title ASC,m.id DESC','title_desc':'m.title DESC,m.id DESC','favorite_newest':'COALESCE(f.created,0) DESC,m.id DESC','favorite_oldest':'COALESCE(f.created,0) ASC,m.id ASC'}.get(sort,'m.id DESC')
+        sql='''SELECT m.id,m.library,m.kind,m.title,m.artist,m.album,m.min_age,COALESCE(r.position,0) position,COALESCE(r.favorite,0) favorite FROM media m LEFT JOIN records r ON r.media=m.id AND r.user=? LEFT JOIN favorite_times f ON f.media=m.id AND f.user=r.user WHERE (?='admin' OR EXISTS(SELECT 1 FROM user_access a WHERE a.user=? AND a.mode='all') OR EXISTS(SELECT 1 FROM grants g WHERE g.user=? AND g.library=m.library)) AND m.min_age<=? AND NOT EXISTS(SELECT 1 FROM library_sources ls WHERE ls.library=m.library AND ((ls.path<>'' AND substr(m.path,1,length(ls.path)+1)<>ls.path||'/') OR ls.kind<>m.kind)) AND lower(m.title) LIKE lower(?) AND (?='' OR m.kind=?) AND (?=0 OR COALESCE(r.favorite,0)=1) AND COALESCE(?,m.id)=m.id AND COALESCE(?,m.library)=m.library AND (?=0 OR COALESCE(r.position,0)>0) AND (?='' OR (?='yes' AND r.played IS NOT NULL) OR (?='no' AND r.played IS NULL)) ORDER BY CASE WHEN ?=1 THEN r.played ELSE NULL END DESC,'''+ordering+''' LIMIT ? OFFSET ?'''
+        args=(user['id'],user['role'],user['id'],user['id'],user['age'],'%'+q+'%',kind,kind,int(bool(favorite)),mid,library,int(bool(resume)),watched,watched,watched,int(bool(resume)),min(200,max(1,int(limit))),max(0,int(offset)))
+        if count:return self.query('SELECT COUNT(*) total FROM ('+sql.rsplit(' ORDER BY ',1)[0]+') visible',args[:-3])[0]['total']
+        rows=self.query(sql,args)
         return [dict(row,series_title=(episode_identity(row['title']) or [None])[0] if row['kind']=='episode' else None) for row in rows]
     def home(self,user):
         libraries=self.libraries(user)
@@ -175,7 +179,10 @@ class Store:
             position=float(position)
             if not 0<=position<=864000: raise ValueError('播放位置无效')
             self.execute('UPDATE records SET position=?,played=CASE WHEN ?>=30 THEN ? ELSE played END WHERE user=? AND media=?',(position,position,time.time(),user['id'],mid))
-        if favorite is not None:self.execute('UPDATE records SET favorite=? WHERE user=? AND media=?',(int(bool(favorite)),user['id'],mid))
+        if favorite is not None:
+            if favorite:self.execute('INSERT OR IGNORE INTO favorite_times(user,media,created) VALUES(?,?,?)',(user['id'],mid,time.time()))
+            else:self.execute('DELETE FROM favorite_times WHERE user=? AND media=?',(user['id'],mid))
+            self.execute('UPDATE records SET favorite=? WHERE user=? AND media=?',(int(bool(favorite)),user['id'],mid))
     def request(self,user,identity,title,min_age):
         # Unknown rating always requires review; approval never changes user access.
         if not identity or len(identity)>160 or not title or len(title)>200: raise ValueError('身份及名称无效')
