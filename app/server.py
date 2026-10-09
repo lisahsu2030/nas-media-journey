@@ -58,6 +58,7 @@ class Handler(BaseHTTPRequestHandler):
                 b=json.loads(self.rfile.read(n))
                 if not isinstance(b,dict):raise ValueError('请求格式无效')
             else:b={}
+            if path=='/api/login-info' and not post:return self.send(200,{'name':config(db,DATA)['name']})
             if path=='/api/password-policy' and not post:return self.send(200,db.password_policy())
             if path=='/api/setup':
                 local=ipaddress.ip_address(self.client_address[0]).is_private
