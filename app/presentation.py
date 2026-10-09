@@ -2,7 +2,7 @@
 import os, shutil, json, base64, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
-VERSION='0.4.1'
+VERSION='0.4.2'
 def config(db,data):
     return db.setting('presentation',{'name':'NAS 影音之旅','language':'zh','announcement':'','announcement_enabled':False,'metadata_path':str(Path(data).resolve()/'metadata'),'cache_path':str(Path(data).resolve()/'cache')})
 def save_config(db,user,data,b):
