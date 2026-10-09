@@ -1,0 +1,51 @@
+/* Shared light palette: used by manual light mode and resolved system light. */
+:root[data-theme=light]{
+ --bg:#f7f8fa;--panel:#ffffff;--surface:#ffffff;--sidebar-bg:#f0f2f5;
+ --control:#f6f7f9;--hover:#edf0f4;--line:#dce1e7;
+ --text:#29313d;--muted:#657180;--gold:#87652d;
+ --selected:#f5ecd9;--selected-text:#705324;--on-gold:#705324;
+ --primary-bg:#f3e5c6;--primary-hover:#ecdbb5;--primary-border:#ddc79b;
+ --danger:#a83e4a;--shadow:0 12px 36px #34415414;
+}
+:root[data-theme=light] :is(#shell,.ui-dialog) .btn.primary{background:var(--primary-bg);color:var(--selected-text);border-color:var(--primary-border);box-shadow:none}
+:root[data-theme=light] :is(#shell,.ui-dialog) .btn.primary:hover{background:var(--primary-hover);color:#60451f;filter:none;border-color:#c6ad7d}
+:root[data-theme=light] :is(#shell,.ui-dialog) .btn:disabled{opacity:1;background:#eef0f3;color:#8a929d;border-color:#e1e5ea}
+:root[data-theme=light] :is(#shell,.ui-dialog) .btn.danger{background:#fff4f4;color:var(--danger);border-color:#e9cdd0}
+:root[data-theme=light] :is(#shell,.ui-dialog) .btn.danger:hover{background:#fbe9eb;border-color:#d7aab0}
+:root[data-theme=light] .brand-icon{background:#f0dfb7;color:#6b4d20}
+:root[data-theme=light] .admin-avatar{background:#f0dfb7!important;color:#6b4d20!important;border-color:#dcc697}
+:root[data-theme=light] .member-avatar{background:#dfebf8!important;color:#315e89!important;border-color:#c6d9ed}
+:root[data-theme=light] .avatar:not(.admin-avatar):not(.member-avatar){background:#e8edf4;color:#435770;border-color:#d0d9e5}
+:root[data-theme=light] .badge{background:#f1ddb0;color:#644c22;border:1px solid #deca9e}
+:root[data-theme=light] .notice{background:#faf6ed;color:#75603d;border-color:#d5bc86;border-radius:0 12px 12px 0}
+:root[data-theme=light] #toast{background:#faf6ed;color:#705324;border-color:#dfcfaf;box-shadow:var(--shadow)}
+:root[data-theme=light] .notification-panel,:root[data-theme=light] .favorite-sort-options,:root[data-theme=light] .global-search{box-shadow:var(--shadow)}
+:root[data-theme=light] .dialog-overlay{background:#34415438}
+:root[data-theme=light] .ui-dialog{box-shadow:0 24px 70px #34415426}
+:root[data-theme=light] .category-icon,:root[data-theme=light] .track-icon{color:#8b7653}
+:root[data-theme=light] .invite-code{background:#faf6ed;color:#705324;border-color:#ddcba6}
+:root[data-theme=light] .member-permissions,:root[data-theme=light] .folder-picker,:root[data-theme=light] .request-row,:root[data-theme=light] .music-row{border-color:var(--line)}
+:root[data-theme=light] .hero{background:linear-gradient(120deg,#f2ece1,#ffffff);border-color:var(--line)}
+:root[data-theme=light] .hero-art{background:#f3e8d3;color:#b3935d;border-color:#dfccaa;box-shadow:24px 18px 0 #f0e9db}
+:root[data-theme=light] .poster:not(.has-artwork){background:linear-gradient(145deg,#eef2f7,#e2e7ef);border-color:#d2dbe6}
+:root[data-theme=light] .poster:not(.has-artwork) .poster-title{color:#45546a}
+:root[data-theme=light] .poster:not(.has-artwork) .poster-symbol{color:#92a1b6}
+:root[data-theme=light] .poster:not(.has-artwork):after{color:#6d7c90}
+:root[data-theme=light] .poster:not(.has-artwork) .poster-badges span{background:#e0e6ee;color:#47566b}
+:root[data-theme=light] .poster:not(.has-artwork) .poster-badges .rating-badge{background:#f0e3c5;color:#705324}
+:root[data-theme=light] .library-placeholder{background:linear-gradient(135deg,#edf1f6,#dfe6ef);color:#8798af}
+:root[data-theme=light] .home-library-card{background:var(--surface);border-color:var(--line)}
+:root[data-theme=light] .home-library-card:has(.library-placeholder):not(:has(.custom-library-cover)) .library-caption{background:#eef2f7;color:#45546a}
+:root[data-theme=light] .card-progress{background:#dce2ea}
+:root[data-theme=light] .player-bar{background:#ffffff;border-color:var(--line);box-shadow:0 -8px 30px #34415412;color:var(--text)}
+:root[data-theme=light] .playing-cover{background:#f5ecd9;color:#705324}
+:root[data-theme=light] .playing-title span,:root[data-theme=light] #queuePanel button{color:var(--muted)}
+:root[data-theme=light] #queuePanel button{border-color:var(--line)}
+:root[data-theme=light] .type-choices label{background:var(--surface)}
+:root[data-theme=light] .type-choices label:has(input:checked){background:#faf5e9;border-color:#d9c293;color:#705324}
+:root[data-theme=light] :is(input,select,textarea):focus-visible{outline:2px solid #c6aa75;outline-offset:2px;border-color:#c6aa75}
+:root[data-theme=light] input[type=checkbox],:root[data-theme=light] input[type=radio]{accent-color:#9b7737}
+
+:root[data-theme=light] .library-caption{background:#ffffffed;color:#45546a;border-top:1px solid #dce1e7}
+:root[data-theme=light] .category-tile:hover{border-color:#d4c29d}
+:root[data-theme=light] .notification-panel p{border-color:var(--line)}
