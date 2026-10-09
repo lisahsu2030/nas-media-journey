@@ -122,4 +122,12 @@ class HTTPTest(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertEqual([x['id'] for x in json.loads(body)['libraries']],[1])
 
+    def test_public_login_info_discloses_only_server_name(self):
+        conn=http.client.HTTPConnection('127.0.0.1',self.http.server_port)
+        conn.request('GET','/api/login-info')
+        response=conn.getresponse()
+        self.assertEqual(response.status,200)
+        self.assertEqual(json.loads(response.read()),{'name':'NAS 影音之旅'})
+        conn.close()
+
 if __name__=='__main__':unittest.main()
