@@ -37,6 +37,13 @@ class HTTPTest(unittest.TestCase):
             self.assertEqual(self.call(path)[0],200)
         status,_,body=self.call('/api/media/detail?id=1',{'Cookie':'nas_session='+self.token})
         self.assertEqual(status,200);self.assertNotIn('path',json.loads(body))
+    def test_update_admin_authorization_and_health(self):
+        admin={'Cookie':'nas_session='+self.admin_token,'X-NAS-Request':'1'}
+        child={'Cookie':'nas_session='+self.token,'X-NAS-Request':'1'}
+        self.assertEqual(self.call('/api/health')[0],200)
+        self.assertEqual(self.call('/api/updates',child)[0],403)
+        self.assertEqual(self.call('/api/updates',admin)[0],200)
+        self.assertEqual(self.call('/api/updates',child,json.dumps({'action':'check'}))[0],403)
     def test_title_request_needs_no_technical_identity(self):
         h={'Cookie':'nas_session='+self.token,'X-NAS-Request':'1'}
         a=json.loads(self.call('/api/tasks',h,json.dumps({'title':'  Example Movie  ','kind':'movie'}))[2])

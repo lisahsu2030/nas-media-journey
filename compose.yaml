@@ -1,12 +1,9 @@
 # 新安装：在飞牛项目路径内放好完整源码，仅修改下面IP、网址和媒体路径。
 services:
   nas-media:
-    build:
-      context: .
-      args:
-        # Docker官方ECR来源，避开Docker Hub镜像代理401。
-        PYTHON_BASE: public.ecr.aws/docker/library/python:3.12-slim
-    user: "10001:10001"
+    image: ghcr.io/lisahsu2030/nas-media-journey:latest
+    pull_policy: always
+    user: "0:0"
     restart: unless-stopped
     depends_on:
       postgres:
@@ -15,6 +12,11 @@ services:
       # 改成你的NAS局域网IP；默认只允许NAS本机访问。
       - "127.0.0.1:8787:8787"
     environment:
+      NAS_APP_UID: "10001"
+      NAS_APP_GID: "10001"
+      NAS_PROGRAM: /program
+      NAS_UPDATES: /updates
+      NAS_REGISTRY_AUTH_FILE: /run/registry-auth/config.json
       NAS_DATABASE_PASSWORD_FILE: /run/nas-credentials/password
       NAS_DATABASE_DSN: "dbname=nas user=nas_app host=postgres connect_timeout=5"
       # 改成浏览器实际使用的网址，例如 http://192.168.0.62:8787
@@ -23,6 +25,9 @@ services:
       NAS_ALLOW_WEB_SETUP: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
+      - ./program:/program
+      - ./updates:/updates
+      - /root/.docker-registry-auth:/run/registry-auth:ro
       - ./data:/srv/nas/data
       - ./postgres/credentials:/run/nas-credentials:ro
       # ./media可放少量测试副本，或替换为NAS实际媒体目录绝对路径。
@@ -31,6 +36,11 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - KILL
 
   postgres:
     build:

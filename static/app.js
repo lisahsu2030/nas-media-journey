@@ -166,7 +166,7 @@ async function renderAdmin(path){adminData=await api('admin');if(location.pathna
  if(path==='/admin/activity'){await renderActivity();return;}
  if(path==='/admin/jobs'){await renderJobs();return;}
  if(path==='/admin/review'){const tasks=await api('tasks');c.replaceChildren(heading('申请审核','批准下载申请不会改变用户观看权限。'),notice('标题申请仍需核对真实媒体身份。下载适配器尚未接入，批准后只进入等待状态。'),panel('所有申请',[tasks.length?el('div',{},tasks.map(t=>requestRow(t,true))):text('p','暂时没有待处理申请。','subtext')]));return;}
- if(path==='/admin/system'){const system=await api('system'),settings=await api('settings');const minimum=inputField('密码最低长度（6–128）','minimum',{type:'number'});minimum.querySelector('input').value=settings.password_policy.minimum;minimum.querySelector('input').min=6;minimum.querySelector('input').max=128;const days=inputField('行为日志保留天数（1–365）','log_days',{type:'number'});days.querySelector('input').value=settings.log_days;c.replaceChildren(heading('影视服务器 - 设置',''),serverSettings(settings),panel('密码与日志策略',[form([minimum,...[['upper','需要大写字母'],['lower','需要小写字母'],['digit','需要数字'],['symbol','需要符号']].map(([k,label])=>checkbox(label,k,settings.password_policy[k])),days],'保存策略',async(b,node)=>{await api('settings',{password_policy:{minimum:Number(b.minimum),...Object.fromEntries(['upper','lower','digit','symbol'].map(k=>[k,node.elements[k].checked]))},log_days:Number(b.log_days)});passwordPolicy=await api('password-policy');message('策略已保存，已有密码仍有效');})]),panel('服务器信息',[table(['项目','当前状态'],[['版本',system.version],['数据库',system.database],['注册模式','仅邀请码'],['运行服务','网站与专属PostgreSQL · 同一Compose'],['媒体目录','只读挂载'],['外网使用','尚未完成生产验收']]),text('p','端口、容器挂载等部署参数仍在Compose中设置；账号与业务策略在后台设置。','subtext')]),panel('直连播放与外部服务',[el('div',{class:'system-list'},Object.keys(system.integrations).map(name=>el('div',{class:'system-item'},[text('span',name),text('span','未接入','pill off')])))]));return;}
+ if(path==='/admin/system'){const system=await api('system'),settings=await api('settings');const minimum=inputField('密码最低长度（6–128）','minimum',{type:'number'});minimum.querySelector('input').value=settings.password_policy.minimum;minimum.querySelector('input').min=6;minimum.querySelector('input').max=128;const days=inputField('行为日志保留天数（1–365）','log_days',{type:'number'});days.querySelector('input').value=settings.log_days;c.replaceChildren(heading('影视服务器 - 设置',''),serverSettings(settings),await updatePanel(),panel('密码与日志策略',[form([minimum,...[['upper','需要大写字母'],['lower','需要小写字母'],['digit','需要数字'],['symbol','需要符号']].map(([k,label])=>checkbox(label,k,settings.password_policy[k])),days],'保存策略',async(b,node)=>{await api('settings',{password_policy:{minimum:Number(b.minimum),...Object.fromEntries(['upper','lower','digit','symbol'].map(k=>[k,node.elements[k].checked]))},log_days:Number(b.log_days)});passwordPolicy=await api('password-policy');message('策略已保存，已有密码仍有效');})]),panel('服务器信息',[table(['项目','当前状态'],[['版本',system.version],['数据库',system.database],['注册模式','仅邀请码'],['运行服务','网站与专属PostgreSQL · 同一Compose'],['媒体目录','只读挂载'],['外网使用','尚未完成生产验收']]),text('p','端口、容器挂载等部署参数仍在Compose中设置；账号与业务策略在后台设置。','subtext')]),panel('直连播放与外部服务',[el('div',{class:'system-list'},Object.keys(system.integrations).map(name=>el('div',{class:'system-item'},[text('span',name),text('span','未接入','pill off')])))]));return;}
  c.replaceChildren(empty('后台页面不存在','请选择左侧已有功能。','⚙',link('后台概览','/admin','btn')));
 }
 function renderAuth(setup,register=false){
@@ -240,3 +240,21 @@ $('videoInfo').onclick=()=>openDialog('播放信息',table(['项目','状态'],[
 $('videoFullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if($('videoStage').requestFullscreen)await $('videoStage').requestFullscreen();else if(video.webkitEnterFullscreen)video.webkitEnterFullscreen();}catch(e){message('当前浏览器暂不能进入全屏');}};
 $('videoPip').onclick=async()=>{try{if(document.pictureInPictureElement)await document.exitPictureInPicture();else if(video.requestPictureInPicture)await video.requestPictureInPicture();else if(video.webkitSupportsPresentationMode?.('picture-in-picture'))video.webkitSetPresentationMode('picture-in-picture');else message('当前浏览器不支持画中画');}catch(e){message('暂无法开启画中画');}};
 video.onclick=()=>$('videoPause').click();
+
+async function updatePanel(){
+ const box=panel('在线更新',[]);let timer;
+ async function load(){
+  if(!box.isConnected&&timer)return;
+  try{
+   const info=await api('updates'),state=info.status||{},online=info.online||{};
+   const progress=el('progress',{max:100,value:state.progress||0,'aria-label':'更新进度'});
+   const controls=[action('检查更新',async()=>{try{await api('updates',{action:'check'});await load();}catch(e){message(e.message);}})];
+   if(online.available&&online.compatible)controls.push(action('更新到 '+online.version,()=>openDialog('确认在线更新',el('div',{},[notice('将备份数据库和应用数据，更新期间网站短暂停用；启动失败自动回退。媒体原文件不变。'),action('确认更新',async()=>{try{await api('updates',{action:'install',version:online.version});closeDialog();await load();}catch(e){message(e.message);}},'btn primary')])),'btn primary'));
+   controls.forEach(b=>b.disabled=info.busy||!info.enabled);
+   box.replaceChildren(text('h2','在线更新'),text('p','当前版本：'+info.version),...(online.version?[text('p','最新版本：'+online.version)]:[]),progress,text('p',state.message||'等待检查更新','subtext'),el('div',{class:'page-toolbar'},controls),...(online.available&&!online.compatible?[notice('新版运行依赖有变化，请更新容器镜像后使用。')]:[]),...(info.changes||[]).map(x=>text('p',x,'subtext')));
+   if(state.phase==='complete'&&info.version!==presentation.version){location.reload();return;}
+  }catch{box.replaceChildren(text('h2','在线更新'),notice('网站正在重启或暂时不可用，保留页面并自动重新检查。'));}
+  if(box.isConnected)timer=setTimeout(load,2000);
+ }
+ setTimeout(load,0);return box;
+}
