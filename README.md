@@ -1,15 +1,17 @@
 # NAS 影音之旅
 
-独立家庭影音网站开发版本，私有项目，不依赖MoviePilot。新安装只需完整源码、一份Compose YAML和首次网页设置，无需.env或NAS终端初始化。
+独立家庭影音网站开发版本，私有项目，不依赖MoviePilot。
+
+管理员可在系统设置中检查并安装在线更新，详见[在线升级](docs/在线升级.md)。网站镜像由 GitHub Actions 发布到 GHCR；网站更新保留 PostgreSQL、应用数据与媒体文件。新安装只需完整源码、一份Compose YAML和首次网页设置，无需.env或NAS终端初始化。
 
 ## 飞牛安装
 
 1. 下载私有仓库最新main源码，上传解压到飞牛独立项目目录，确保Dockerfile、requirements.txt、app/、static/、docker/与compose.yaml同级。
 2. 在飞牛Docker Compose项目选择该源码目录，粘贴compose.yaml，修改端口绑定的NAS局域网IP、NAS_PUBLIC_ORIGIN实际网址、媒体只读路径，以及与NAS目录所有者一致的网站/数据库准备UID和GID。
-3. 部署项目。Compose构建源码，启动网站和项目专属PostgreSQL两个长期运行容器；数据库首次启动自动准备项目数据目录和内部连接凭据，网站始终非root运行。
+3. 部署项目。Compose拉取网站成品镜像、构建项目数据库镜像，启动网站和项目专属PostgreSQL两个长期运行容器；数据库首次启动自动准备项目数据目录和内部连接凭据，网站始终非root运行。
 4. 在可信局域网浏览器打开配置网址，输入并确认自己的管理员密码（至少12字），随后登录。没有默认密码，不把密码写YAML。
 
-默认127.0.0.1仅允许NAS本机；局域网测试改为NAS的具体局域网IP。完整步骤、旧数据兼容和故障说明见[飞牛安装教程](docs/飞牛安装教程.md)。HMNAS-5288HV5镜像构建、PostgreSQL迁移及真实接口读写已经验收；不能只上传YAML，尚无已发布的预构建镜像。
+默认127.0.0.1仅允许NAS本机；局域网测试改为NAS的具体局域网IP。完整步骤、旧数据兼容和故障说明见[飞牛安装教程](docs/飞牛安装教程.md)。HMNAS-5288HV5镜像构建、PostgreSQL迁移及真实接口读写已经验收；不能只上传YAML，网站预构建镜像由 GitHub Actions 发布；数据库首次初始化仍使用项目内 Dockerfile。
 
 ## 已实现
 

@@ -58,6 +58,10 @@ class Handler(BaseHTTPRequestHandler):
                 b=json.loads(self.rfile.read(n))
                 if not isinstance(b,dict):raise ValueError('请求格式无效')
             else:b={}
+            if path=='/api/health' and not post:
+                db.query('SELECT 1');return self.send(200,{'ok':True,'version':VERSION})
+            if os.environ.get('NAS_UPDATES') and (Path(os.environ['NAS_UPDATES'])/'maintenance').exists() and path!='/api/updates':
+                return self.send(503,{'error':'网站正在更新，请稍后重试'})
             if path=='/api/login-info' and not post:return self.send(200,{'name':config(db,DATA)['name']})
             if path=='/api/password-policy' and not post:return self.send(200,db.password_policy())
             if path=='/api/setup':
@@ -90,6 +94,12 @@ class Handler(BaseHTTPRequestHandler):
             cookie=SimpleCookie();cookie.load(self.headers.get('Cookie',''))
             token=cookie['nas_session'].value if 'nas_session' in cookie else ''
             user=db.user(token)
+            if path=='/api/updates':
+                db.require_admin(user)
+                from .updates import status,request
+                if post:
+                    result=request(b);db.audit(user,'settings','在线更新：'+b['action']);return self.send(202,result)
+                return self.send(200,status())
             if path=='/api/presentation' and not post:
                 cfg=config(db,DATA);return self.send(200,{k:v for k,v in cfg.items() if k not in ('metadata_path','cache_path')}|{'version':VERSION,'service_version':VERSION})
             if path=='/api/libraries/order' and post:
