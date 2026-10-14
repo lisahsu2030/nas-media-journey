@@ -7,7 +7,7 @@ for root in ('app','static'):
  for f in Path(root).rglob('*'):
   if f.is_file() and '__pycache__' not in f.parts and f.suffix!='.pyc':files[f.as_posix()]=f.read_bytes()
 files['VERSION.json']=Path('VERSION.json').read_bytes()
-manifest={'from':a.source,'to':release['version'],'files':{p:hashlib.sha256(v).hexdigest() for p,v in files.items()}}
+manifest={'requires_bootstrap':a.source.startswith('0.4.'),'from':a.source,'to':release['version'],'files':{p:hashlib.sha256(v).hexdigest() for p,v in files.items()}}
 with zipfile.ZipFile(a.output,'x',zipfile.ZIP_DEFLATED) as z:
  for p,data in files.items():z.writestr(p,data)
  z.writestr('manifest.json',json.dumps(manifest,ensure_ascii=False))

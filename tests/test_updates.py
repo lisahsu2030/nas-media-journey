@@ -2,7 +2,7 @@ import io,json,os,tarfile,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 from updater.registry import allowed,extract,version
-from updater.worker import activate,apply
+from updater.worker import activate,apply,recover
 from app import updates
 class Adapter:
     def __init__(self,fail=False):self.fail=fail;self.stops=0;self.restores=0
@@ -36,13 +36,20 @@ class UpdateTests(unittest.TestCase):
                 if change=='syntax':files['app/server.py']=b'bad syntax !'
                 with self.assertRaises((ValueError,SyntaxError)):apply(p,u,files,r,a)
                 self.assertEqual(a.stops,0);self.assertEqual((p/'current').resolve(),old.resolve())
+    def test_interrupted_install_recovers_previous_generation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p,u,old,files,r=self.fixture(Path(tmp));new=p/'releases/0.5.1';new.mkdir();activate(p,new)
+            backup=u/'backups/fixture';backup.mkdir(parents=True);(backup/'database.sql').write_text('fixture')
+            (u/'transaction.json').write_text(json.dumps({'previous':str(old),'backup':str(backup),'from':'0.5.0','backed':True}))
+            (u/'maintenance').write_text('1');a=Adapter();self.assertTrue(recover(p,u,a))
+            self.assertEqual((p/'current').resolve(),old.resolve());self.assertEqual(a.restores,1);self.assertFalse((u/'maintenance').exists())
     def test_registry_layer_extraction(self):
         buffer=io.BytesIO()
         with tarfile.open(fileobj=buffer,mode='w:gz') as tar:
             for name in ('srv/nas/static/index.html','srv/nas/data/secret','srv/nas/app/../bad'):
                 t=tarfile.TarInfo(name);t.size=2;tar.addfile(t,io.BytesIO(b'ok'))
         self.assertEqual(extract(buffer.getvalue()),{'static/index.html':b'ok'})
-        self.assertFalse(allowed('app/../data'));self.assertFalse(allowed('updater/supervisor.py'))
+        self.assertFalse(allowed('app/._core.py'));self.assertFalse(allowed('app/../data'));self.assertFalse(allowed('updater/supervisor.py'))
         self.assertGreater(version('0.10.0'),version('0.9.9'))
     def test_request_channel_locks_and_exact_version(self):
         with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'NAS_UPDATES':tmp}):

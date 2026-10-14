@@ -41,6 +41,8 @@ services:
       - SETUID
       - SETGID
       - KILL
+      - DAC_OVERRIDE
+      - FOWNER
 
   postgres:
     build:

@@ -16,7 +16,7 @@ def apply(program,updates,files,release,adapter):
     if target.get('updater')!=old.get('updater'):raise ValueError('启动器已变化，需要更新容器镜像')
     if not files or any(not allowed(p) for p in files):raise ValueError('补丁包含不允许的文件')
     generation=program/'releases'/release['version']
-    if generation.exists():raise ValueError('目标程序目录已存在，请先核对历史更新')
+    if generation.exists():generation=program/'releases'/(release['version']+'-'+str(time.time_ns()))
     generation.mkdir(parents=True)
     try:
         for p,data in files.items():
@@ -49,3 +49,16 @@ def apply(program,updates,files,release,adapter):
                 status('recovery-required',0,'回退启动失败，保留备份与维护状态');raise
         (updates/'maintenance').unlink(missing_ok=True)
         status('rolled-back',100,'更新失败，已恢复原版本');(updates/'transaction.json').unlink(missing_ok=True)
+
+def recover(program,updates,adapter):
+    journal_path=updates/'transaction.json'
+    if not journal_path.exists():return False
+    journal=json.loads(journal_path.read_text())
+    previous=Path(journal['previous']).resolve();backup=Path(journal['backup']).resolve()
+    if program.resolve() not in previous.parents or (updates/'backups').resolve() not in backup.parents:raise ValueError('恢复记录路径无效')
+    activate(program,previous)
+    if journal['backed']:adapter.restore(backup)
+    adapter.start();adapter.health(journal['from'])
+    (updates/'maintenance').unlink(missing_ok=True);journal_path.unlink()
+    atomic_json(updates/'status.json',{'phase':'rolled-back','progress':100,'message':'中断更新已恢复原版本'})
+    return True

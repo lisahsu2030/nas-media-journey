@@ -9,3 +9,9 @@ docs
 
 postgres/
 before-*/
+program/
+updates/
+delivery/
+
+**/._*
+**/__pycache__/
