@@ -10,7 +10,7 @@ def version(value):
     return tuple(map(int,value.split('.')))
 
 def allowed(path):
-    return path=='VERSION.json' or bool(re.fullmatch(r'(app|static)/[A-Za-z0-9_./-]+',path)) and '..' not in path.split('/') and '__pycache__' not in path.split('/') and not path.endswith('.pyc')
+    return path=='VERSION.json' or bool(re.fullmatch(r'(app|static)/[A-Za-z0-9_./-]+',path)) and not any(x.startswith('.') for x in path.split('/')) and '__pycache__' not in path.split('/') and not path.endswith('.pyc')
 
 def extract(data):
     result={};total=0
@@ -23,6 +23,7 @@ def extract(data):
             if not name.startswith(prefix):continue
             rel=name[len(prefix):]
             if not allowed(rel):continue
+            if entry.isdir():continue
             if not entry.isfile():raise ValueError('程序层不允许符号链接')
             result[rel]=archive.extractfile(entry).read()
     return result

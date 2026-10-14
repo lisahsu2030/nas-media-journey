@@ -17,6 +17,7 @@ ENV NAS_APP_UID=${APP_UID} NAS_APP_GID=${APP_GID} NAS_PROGRAM=/program NAS_UPDAT
 ARG RELEASE_VERSION
 ARG RUNTIME_HASH
 RUN printf "%s" "$RUNTIME_HASH" > /opt/nas-updater/runtime
+LABEL org.opencontainers.image.source="https://github.com/lisahsu2030/nas-media-journey"
 LABEL org.opencontainers.image.version=${RELEASE_VERSION} io.nas-media.runtime=${RUNTIME_HASH}
 ENV NAS_HOST=0.0.0.0 NAS_PORT=8787 NAS_DATA=/srv/nas/data NAS_MEDIA=/srv/nas/media NAS_REQUIRE_NONROOT=1 NAS_REQUIRE_POSTGRES=1
 EXPOSE 8787

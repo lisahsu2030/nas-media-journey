@@ -2,7 +2,7 @@
 
 独立家庭影音网站开发版本，私有项目，不依赖MoviePilot。
 
-管理员可在系统设置中检查并安装在线更新，详见[在线升级](docs/在线升级.md)。网站镜像由 GitHub Actions 发布到 GHCR；网站更新保留 PostgreSQL、应用数据与媒体文件。新安装只需完整源码、一份Compose YAML和首次网页设置，无需.env或NAS终端初始化。
+0.5.0 已接入管理员在线更新入口；当前 GitHub 镜像发布受账单/用量限制阻碍，自动下载新版尚未完成验收，详见[在线升级](docs/在线升级.md)。网站镜像由 GitHub Actions 发布到 GHCR；网站更新保留 PostgreSQL、应用数据与媒体文件。新安装只需完整源码、一份Compose YAML和首次网页设置，无需.env或NAS终端初始化。
 
 ## 飞牛安装
 
